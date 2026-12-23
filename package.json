@@ -1,1 +1,0 @@
-{"name":"declic-clairiere","private":true,"version":"1.0.0","scripts":{"build":"node build.cjs","test":"node test.cjs"},"dependencies":{"ts-fsrs":"6.0.1"},"devDependencies":{"esbuild":"0.28.2"}}
