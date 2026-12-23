@@ -96,6 +96,7 @@
               "pattern": "^[A-Za-z0-9._-]{1,140}$"
             }
           },
+          "contentType": {"type": "string"},
           "tags": {
             "type": "array",
             "items": {

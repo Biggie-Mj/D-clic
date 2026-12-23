@@ -94,17 +94,17 @@ document.addEventListener('click',ev=>{let x=ev.target.closest('[data-ev]');if(!
 $('#modal').oncancel=()=>{modal=null}
 function goto(p){if(modal)close();if(page==='review')tick();page=p;clock=0;save();render(true)}
 function render(top=false){
- const expanded=top?[]:Array.from(document.querySelectorAll('#conf details'),t=>t.open)
+ const expanded=top?[]:Array.from(document.querySelectorAll('#conf details'),t=>[t.open,t.querySelector('.chips')?.scrollTop])
  if(modal)close();acts=[]
  document.body.classList.toggle('dark',S.prefs.dark);document.body.classList.toggle('calm',!S.prefs.motion);warn()
  let fn={home,library,custom,review,end,settings,stats,io,edit}[page]||home
  root.innerHTML=`<div class="inner ${page}">${fn()}</div>${['review','end','edit'].includes(page)?'':nav()}`
- document.querySelectorAll('#conf details').forEach((t,i)=>t.open=!!expanded[i])
+ document.querySelectorAll('#conf details').forEach((t,i)=>{t.open=!!expanded[i]?.[0];if(t.open)t.querySelector('.chips').scrollTop=expanded[i][1]||0})
  if(top)scrollTo(0,0)
  if(page==='review')tick()
 }
 function change(fn){fn();save();render()}
-const goList=(f='all',g='')=>{filter=f;query='';topic=g;showN=24;goto('library')}
+const goList=(f='all',g='')=>{filter=f;query='';topic=g;contentFilter='';exercise='';showN=24;goto('library')}
 function supplements(){
  options={groups:[],tags:['Compléments'],kind:'any',status:'any',size:10,minutes:0,shuffle:true,mode:'plan',maxNew:10,allTags:true}
  goto('custom')
@@ -146,7 +146,7 @@ function review(){
  let head=`<header>${round(()=>goto('home'),'pause','Pause et reprise')}<div class="step"><b>${modeNames[s.mode]} · ${s.history.length+1}/${s.queue.length}</b>${bar(s.history.length+1,s.queue.length)}</div>${fav(c)}</header>`
  if(s.minutes)head+=`<small class="center">Objectif · ${s.minutes} min &nbsp; / &nbsp; ${Math.round(s.spent/60000)} min de réponses</small>`
  if(c.type!=='recall')return head+quiz(c)
- return head+`<div class="stack ${s.back?'flip':''}"><button type="button" data-ev="${bind(turn)}" class="face front" ${s.back?'inert':''}>${pill('book-open',e(group(c)))}<span class="focus">${c.prompt.length<120?pet:''}<span class="eyebrow">${e(c.tags?.[0]||'Rappel libre')}</span><span class="title copy ${c.prompt.length>105?'long':''}">${e(c.prompt)}</span></span><span class="hint">${ico('rotate-3d')}Toucher pour retourner</span></button>
+ return head+`<div class="stack ${s.back?'flip':''}"><button type="button" data-ev="${bind(turn)}" class="face front" ${s.back?'inert':''}>${pill('book-open',e(group(c)))}<span class="focus">${fox(c)}<span class="eyebrow">${e(content(c)==='Autres'?c.tags?.[0]||'Rappel libre':labelFor(content(c)))}</span><span class="title copy ${c.prompt.length>105?'long':''}">${e(c.prompt)}</span></span><span class="hint">${ico('rotate-3d')}Toucher pour retourner</span></button>
  <section class="face back" ${s.back?'':'inert'}>${pill('badge-check','Réponse attendue')}<div class="copy ${c.answer.length>85?'explain':'title'}">${e(c.answer)}</div>${extra(c)}${b(turn,'Revoir la question','rotate-3d')}</section></div>
  <div class="actions">${actions()}</div>`
 }
@@ -166,7 +166,7 @@ return `<div class="option ${v===u?'ok':'ko'}"><i>${ico(v===u?'check':'x')}</i><
 function quiz(c){
  const s=session(),multiple=c.type==='multiple',ok=correct(c,s.sel),exam=s.mode==='exam'
  function pick(id){if(s.judged)return;s.sel=multiple?s.sel.includes(id)?s.sel.filter(v=>v!==id):[...s.sel,id]:[id];save();render()}
- return `<div>${pill('list-checks',multiple?'Plusieurs réponses possibles':'Une seule réponse')}<p class="topic">${e(group(c))}</p></div><h1 class="question copy">${e(c.prompt)}</h1>${s.judged?'<b role="status">'+(ok?'Tout juste !':'À revoir · Lis les explications.')+'</b>':''}
+ return `<div class="quizHead">${fox(c)}<div>${pill('list-checks',multiple?'Plusieurs réponses possibles':'Une seule réponse')}<p class="topic">${e(group(c))}</p></div></div><h1 class="question copy">${e(c.prompt)}</h1>${s.judged?'<b role="status">'+(ok?'Tout juste !':'À revoir · Lis les explications.')+'</b>':''}
  <div class="options">${s.judged?feedback(c,s.sel,s.orders[c.id]):s.orders[c.id].map((id,i)=>{let on=s.sel.includes(id);return b(()=>pick(id),`<i>${on?ico('check'):String.fromCharCode(65+i)}</i>${e(c.options.find(o=>o.id===id).text)}`,'','option','aria-pressed="'+on+'"')}).join('')}</div>
  <div class="grow"></div>${s.judged?cta(()=>record(ok),'Continuer'):cta(()=>{if(locked)return;s.judged=true;if(exam)record(ok);else{save();render(true)}},exam?'Enregistrer':'Vérifier','check-check',!s.sel.length)}${undoBtn()}`
 }
@@ -180,22 +180,56 @@ function field(label,n,v='',kind='text',props=''){return `<label>${label}${kind=
 function select(label,n,pairs,v){return `<label>${label}<select id="${n}">${pairs.map(([x,t])=>`<option value="${e(x)}" ${String(x)===String(v)?'selected':''}>${e(t)}</option>`).join('')}</select></label>`}
 const val=n=>$('#'+n).value.trim(),pairGroups=()=>groups().map(g=>[g.id,g.name]),types=[['recall','Rappel libre'],['single','Choix unique'],['multiple','Choix multiple']]
 function matches(c,f){return f==='any'||f==='all'||(f==='fav'?S.fav.includes(c.id):f==='due'?ready(c):f==='off'?S.off.includes(c.id):state(c)===f)}
-function selected(){return items().filter(c=>S.off.includes(c.id)===(filter==='off')&&matches(c,filter)&&(!topic||c.groupIds.includes(topic))&&norm([c.prompt,c.answer,c.tags,c.explanation,c.tip,group(c),...(c.options||[]).map(o=>o.text)].join(' ')).includes(norm(query)))}
+const categories=['Histoire','Dates','Lois et repères','Textes transversaux','Sigles','Notions','Acteurs','Structures et dispositifs','Partenaires locaux','Financement et décisions','Posture ES','Mise en situation','Regards croisés','Évaluation','Synthèse','Approfondissement','Prévention','Autres']
+const labels={'Posture ES':'Rôle de l’éducateur','Acteurs':'Acteurs institutionnels','Notions':'Notions et définitions'}
+const labelFor=k=>labels[k]||k
+const content=c=>categories.includes(c.contentType)?c.contentType:c.tags.find(t=>categories.includes(t))||'Autres'
+const categoryRows=categories.map(t=>[t,labelFor(t)])
+let contentFilter='',ordering='',exercise=''
+function contentMenu(o){
+ const chosen=Array.isArray(o.contents)?o.contents:[]
+ const rows=active().filter(c=>!o.groups.length||c.groupIds.some(g=>o.groups.includes(g)))
+ const counts=new Map()
+ for(const c of rows){let k=content(c);counts.set(k,(counts.get(k)||0)+1)}
+ return `<details class="panel inspect categories"><summary>Type de contenu · ${chosen.length?chosen.map(labelFor).map(e).join(', '):'Tous'}</summary>
+ <small>Plusieurs choix possibles. Les nombres indiquent le total dans les groupes choisis, avant les autres filtres.</small>
+ <div class="chips">${choice(()=>{o.contents=[];render()},!chosen.length,'Tous les contenus')}${categories.filter(t=>counts.has(t)||chosen.includes(t)).map(t=>choice(()=>{o.contents=toggled(chosen,t);render()},chosen.includes(t),labelFor(t)+' · '+(counts.get(t)||0))).join('')}</div></details>`
+}
+const scenes={'Dates':[1,0,2,15],'Histoire':[2,0,7,15],'Lois et repères':[6,2,7,5],'Sigles':[4,3,7,5],'Notions':[7,4,14,3],'Posture ES':[12,13,10,8],'Structures et dispositifs':[9,8,11,14],'Acteurs':[12,9,8,6],'Mise en situation':[11,12,14,13],'Partenaires locaux':[8,9,12,11]}
+function fox(c){
+ const s=session()
+ let prev=-1
+ // Rejouer les choix pour garder le même dessin après une pause ou une correction.
+ for(let n=0;n<=s.history.length;n++){
+  const card=get(s.queue[n])||c, pool=scenes[content(card)]||[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15]
+  let seed=0
+  for(const ch of s.id+card.id)seed=(seed*31+ch.charCodeAt(0))>>>0
+  let k=seed%pool.length
+  prev=pool[k]===prev?pool[(k+1)%pool.length]:pool[k]
+ }
+ return `<span aria-hidden="true" class="fox${c.prompt.length>105?' mini':''}" style="background-position:${prev%4*100/3}% ${Math.floor(prev/4)*100/3}%"></span>`
+}
+
+function selected(){let rows=items().filter(c=>S.off.includes(c.id)===(filter==='off')&&matches(c,filter)&&(!contentFilter||content(c)===contentFilter)&&(!exercise||exercise===c.type)&&(!topic||c.groupIds.includes(topic))&&norm([c.prompt,c.answer,c.tags,c.explanation,c.tip,group(c),...(c.options||[]).map(o=>o.text)].join(' ')).includes(norm(query)))
+ return ordering==='content'?rows.sort((a,b)=>labelFor(content(a)).localeCompare(labelFor(content(b)),'fr')):rows
+}
 function library(){return top('Mes cartes')+`<div class="pair">${cta(()=>editor(),'Créer','plus')}${b(()=>goto('io'),'Importer','file-up','cta alt')}</div>
  ${field('Rechercher','search',query,'search','placeholder="Un mot, un sigle, une étiquette…"')}
  ${select('Groupe','group',[['','Tous les groupes'],...pairGroups()],topic)}
+ ${select('Type de contenu','contentFilter',[['','Tous les contenus'],...categoryRows],contentFilter)}
+ <div class="split">${select('Exercice','exercise',[['','Tous'],...types],exercise)}${select('Trier par','ordering',[['','Ordre initial'],['content','Contenu A–Z']],ordering)}</div>
  <div class="chips">${['all','fav','weak','due','new','solid','off'].map(f=>choice(()=>{filter=f;showN=24;render()},f===filter,names[f])).join('')}</div>
  <div class="row">${b(groupEditor,'Groupes','layers')}${b(()=>goto('io'),'Import / export','download')}</div><div id="list" class="block">${list()}</div>`}
 function list(){
  const a=selected()
  return `<div class="row"><h2>${a.length} carte${a.length!==1?'s':''}</h2>${a.length&&filter!=='off'?b(()=>start(a,'free'),'Réviser','play'):''}</div>${a.length?b(()=>download(packOf(a),'Declic-selection.json'),'Exporter ces cartes en JSON','download'):'<p>Modifie les filtres pour élargir ta sélection.</p>'}
  ${a.length?b(()=>batchGroup(a),'Ajouter ces cartes à un groupe','layers'):''}
- ${a.slice(0,showN).map(c=>`<article class="panel inspect"><details><summary><small>${e(group(c))} · ${names[state(c)]}</small>${e(c.prompt)}</summary><div class="block">${c.type==='recall'?'<p class="copy">'+e(c.answer)+'</p>'+extra(c):feedback(c,c.correctOptionIds,c.options.map(o=>o.id))}
+ ${a.slice(0,showN).map(c=>`<article class="panel inspect"><details><summary><small class="categoryName">${e(labelFor(content(c)))}</small><small>${e(group(c))} · ${names[state(c)]}</small>${e(c.prompt)}</summary><div class="block">${c.type==='recall'?'<p class="copy">'+e(c.answer)+'</p>'+extra(c):feedback(c,c.correctOptionIds,c.options.map(o=>o.id))}
  <small>${e((c.tags||[]).join(' · '))}${due(c)?' / '+human(due(c)):''}</small>${b(()=>editor(c,true),'Dupliquer','layers')}${b(()=>archive(c),filter==='off'?'Restaurer':'Archiver','book-open')}</div></details><div class="row">${fav(c)}${b(()=>editor(c),'Modifier','pencil')}${filter!=='off'?b(()=>start([c],'free'),'Réviser','play'):''}</div></article>`).join('')}
  ${a.length>showN?b(()=>{showN+=24;render()},'Afficher la suite','plus'):''}`
 }
 document.addEventListener('input',ev=>{let t=ev.target;if(t.id==='search'){query=t.value;showN=24;$('#list').innerHTML=list()}})
-document.addEventListener('change',ev=>{let t=ev.target;if(t.id==='group'){topic=t.value;showN=24;render()}if(t.id==='file'&&t.files[0])t.files[0].text().then(x=>preview(x)).catch(()=>problem('Fichier illisible.'))
+document.addEventListener('change',ev=>{let t=ev.target;if(['group','exercise','ordering','contentFilter'].includes(t.id)){topic=val('group');exercise=val('exercise');ordering=val('ordering');contentFilter=val('contentFilter');showN=24;render()}if(t.id==='file'&&t.files[0])t.files[0].text().then(x=>preview(x)).catch(()=>problem('Fichier illisible.'))
 if(t.closest('#conf')){readConfig();render()}})
 function batchGroup(rows){
  dialog('Classer la sélection',()=>select('Groupe de destination','batch',pairGroups(),groups()[0]?.id)+cta(()=>{
@@ -217,6 +251,7 @@ function editor(c=null,clone=false){
 function edit(){
  const c=draft,rows=c.options||[{}, {}, {}]
  return top(current?'Modifier la carte':'Nouvelle carte','arrow-left',()=>goto('library'))+`<div class="block">${select('Exercice','kind',types,c.type)}
+ ${select('Type de contenu','cardContent',[['','Automatique selon les étiquettes'],...categoryRows],c.contentType||'')}
  ${field('Question','prompt',c.prompt,'area')}<div id="recall" class="block" ${c.type!=='recall'?'hidden':''}>${field('Réponse attendue','answer',c.answer,'area')}${field('Indice facultatif','hint',c.hint)}</div>
  <div id="quiz" class="block" ${c.type==='recall'?'hidden':''}><small>Coche les bonnes réponses. Les options vides seront ignorées.</small><div class="block" id="rows">${rows.map((o,i)=>opt(o,c.correctOptionIds?.includes(o.id))).join('')}</div>${b(()=>$('#rows').insertAdjacentHTML('beforeend',opt({},false)),'Ajouter une option','plus')}</div>
  ${field('Explication','why',c.explanation,'area')}${field('À retenir','tip',c.tip)}
@@ -233,6 +268,7 @@ function commitCard(){
  c.id=c.id||uid();c.revision=current?(current.revision||1)+1:1;c.type=t;c.prompt=val('prompt');c.tip=val('tip');c.explanation=val('why')
  c.groupIds=Array.from(document.querySelectorAll('.gid:checked'),x=>x.value)
  if(newg)c.groupIds.push(gid)
+ if(val('cardContent'))c.contentType=val('cardContent');else delete c.contentType
  c.tags=uniq(val('tags').split(',').map(s=>s.trim()).filter(Boolean))
  if(t==='recall'){delete c.options;delete c.correctOptionIds;c.answer=val('answer');c.hint=val('hint')}else{
  delete c.answer;delete c.hint;c.options=[];c.correctOptionIds=[]
@@ -248,19 +284,20 @@ function commitCard(){
 }
 const toggled=(a,x)=>a.includes(x)?a.filter(y=>y!==x):[...a,x]
 function pool(o){
- let a=active().filter(c=>(!o.groups.length||c.groupIds.some(g=>o.groups.includes(g)))&&(!o.tags.length||o.tags[o.allTags?'every':'some'](t=>c.tags.includes(t)))&&matches(c,o.status)&&(o.kind==='any'||(o.kind==='quiz'?c.type!=='recall':c.type==='recall')))
+ let a=active().filter(c=>(!o.contents?.length||o.contents.includes(content(c)))&&(!o.groups.length||c.groupIds.some(g=>o.groups.includes(g)))&&(!o.tags.length||o.tags[o.allTags?'every':'some'](t=>c.tags.includes(t)))&&matches(c,o.status)&&(o.kind==='any'||(o.kind==='quiz'?c.type!=='recall':c.type==='recall')))
  a=o.mode==='plan'?prioritize(a,o.shuffle,false,o.maxNew):o.shuffle?mix(a):a
  return a.slice(0,Math.min(o.size||10000,o.minutes?Math.max(1,Math.floor(o.minutes/.6)):10000))
 }
 function readConfig(){if(!$('#conf'))return;for(let k of ['mode','kind','status','size','minutes','maxNew'])options[k]=['size','minutes','maxNew'].includes(k)?Number(val(k)):val(k)}
 function custom(){
- const o=options,a=pool(o),tags=uniq(active().flatMap(c=>c.tags)).sort(),nums=arr=>arr.map(n=>[n,n||'Sans limite'])
+ const o=options,a=pool(o),tags=uniq(active().flatMap(c=>c.tags)).filter(t=>!categories.includes(t)||o.tags.includes(t)).sort(),nums=arr=>arr.map(n=>[n,n||'Sans limite'])
  let chips=(k,rows)=>rows.map(([id,n])=>choice(()=>{o[k]=toggled(o[k],id);render()},o[k].includes(id),e(n))).join('')
  return top('Sur mesure')+`${S.presets.length?'<div class="chips">'+S.presets.map((p,i)=>b(()=>{options=copy(p.config);render()},e(p.name),'bookmark','chip')+b(()=>{if(confirm('Supprimer ce raccourci ?'))change(()=>S.presets.splice(i,1))},'','x','tiny','aria-label="Supprimer"')).join('')+'</div>':''}
  <div id="conf" class="block">
  ${select('Mode','mode',Object.entries(modeNames).slice(0,3),o.mode)}
  <small>${o.mode==='plan'?'Adapte les prochaines échéances. Les cartes dues passent en premier.':o.mode==='exam'?'Correction des QCM au bilan. Les questions ouvertes restent autoévaluées. Calendrier inchangé.':'Entraînement sans modification du calendrier.'}</small>
  <details class="panel inspect"><summary>Groupes · ${o.groups.length||'Tous'}</summary><div class="chips">${chips('groups',pairGroups())}</div></details>
+ ${contentMenu(o)}
  <details class="panel inspect"><summary>Étiquettes · ${o.tags.length===1?e(o.tags[0]):o.tags.length||'Toutes'}</summary><div class="chips">${chips('tags',tags.map(t=>[t,t]))}${choice(()=>{o.allTags=!o.allTags;render()},o.allTags,'Exiger toutes les étiquettes','check-check')}</div></details>
  ${select('État des cartes','status',Object.entries(names).filter(([x])=>!['off','all'].includes(x)),o.status)}
  ${select('Exercice','kind',[['any','Tous'],['recall','Rappel libre'],['quiz','QCM']],o.kind)}
@@ -302,7 +339,7 @@ function validateStore(x){
  validate(x.book)
  let a=new Map(x.book.cards.map(c=>[c.id,c]))
  for(let m of Object.values(x.marks))need(m&&Array.isArray(m.days)&&Number.isFinite(Date.parse(m.fs?.due))&&Number.isFinite(Date.parse(m.fs?.last_review))&&Number.isFinite(m.fs.stability),'Calendrier illisible')
- for(let p of x.presets)need(str(p.name)&&Array.isArray(p.config?.groups)&&Array.isArray(p.config.tags)&&Number.isFinite(p.config.size)&&['plan','exam','free'].includes(p.config.mode),'Sélection illisible')
+ for(let p of x.presets)need((p.config?.contents==null||Array.isArray(p.config.contents)&&p.config.contents.every(t=>categories.includes(t)))&&str(p.name)&&Array.isArray(p.config?.groups)&&Array.isArray(p.config.tags)&&Number.isFinite(p.config.size)&&['plan','exam','free'].includes(p.config.mode),'Sélection illisible')
  for(let v of x.events)need(a.has(v.card)&&Number.isFinite(v.t)&&Number.isFinite(v.ms),'Historique illisible')
  let s=x.session;if(!s)return
  need(Array.isArray(s.queue)&&s.queue.length&&s.queue.every(id=>a.has(id))&&Array.isArray(s.sel)&&Array.isArray(s.history)&&s.history.length<=s.queue.length&&s.history.every((h,i)=>h.card===s.queue[i]&&Array.isArray(h.sel))&&s.end===(s.history.length===s.queue.length)&&Object.hasOwn(modeNames,s.mode)&&Number.isFinite(s.minutes),'Séance illisible')

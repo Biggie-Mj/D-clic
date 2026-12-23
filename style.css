@@ -29,3 +29,13 @@ label{display:grid;gap:6px;font-size:14px;font-weight:700}input,textarea,select{
 .stack:not(.flip) .back {position:absolute;inset:0;overflow:hidden}
 .stack.flip .front {position:absolute;inset:0;overflow:hidden}
 .sources a,.face .copy,.option,.question {overflow-wrap:anywhere;min-width:0}
+.fox{display:block;flex:none;width:min(34cqw,150px);aspect-ratio:1;background:url(data:image/webp;base64,FOXES) no-repeat;background-size:400% 400%;pointer-events:none}
+.fox.mini{width:21cqw}
+.quizHead{display:flex;align-items:center;gap:12px}
+.quizHead .fox{width:17cqw}
+.quizHead .topic{margin:5px 0 0}
+.categoryName{display:block;color:var(--a);font-weight:750;margin-bottom:4px}
+.categories small{display:block;margin:10px 0;line-height:1.4}
+.categories .chip{min-height:44px;text-align:left}
+.library .split>*{min-width:0}
+@media(max-height:720px){.face .fox{width:24cqw}.face .fox.mini{width:17cqw}}
