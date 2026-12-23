@@ -24,3 +24,8 @@ label{display:grid;gap:6px;font-size:14px;font-weight:700}input,textarea,select{
 @media(max-width:360px){.cta{font-size:15px;padding:9px}.inner{padding-left:14px;padding-right:14px}.home .hero .bodycopy{gap:9px}.hero small{font-size:12px}.hero .pill{font-size:9px;padding:6px}.library article .row{gap:6px}.library article button{font-size:12px}.front .pill{font-size:12px}.review .answer{font-size:15px}.hero h2{font-size:21px!important}.step b{font-size:12px}}
 
 .pair>.cta{flex:1}.options,.options .option,.options .option>div,.note,.face>*,.inner>.block,.inner>label,.row>div,.panel,details,.split>label{min-width:0}.inner{width:100%}.copy{max-width:100%}.inner.end .option{line-height:1.4}.inspect summary small{display:inline-block;width:90%;vertical-align:top}.inspect summary small::after{content:'';display:block}.inner .banner .pet{flex-shrink:0}.inner .banner>div{min-width:0}.inner .summary>div{min-width:0}.stats>.panel .row span{flex:1}.custom>.block .chips{max-height:270px;overflow:auto}.end .inspect summary,.library summary{font-family:DMSans}#modal{font-family:DMSans}
+
+/* Un verso détaillé ne doit pas agrandir la question. */
+.stack:not(.flip) .back {position:absolute;inset:0;overflow:hidden}
+.stack.flip .front {position:absolute;inset:0;overflow:hidden}
+.sources a,.face .copy,.option,.question {overflow-wrap:anywhere;min-width:0}

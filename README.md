@@ -1,6 +1,15 @@
 # Déclic · Clairière
 
-Application de révision francophone pour téléphone, sans compte. Cette édition est livrée avec 339 cartes issues des 16 fiches DEES de décembre 2026.
+Application de révision francophone pour téléphone, sans compte. Cette édition est livrée avec 1 183 cartes issues des 16 fiches DEES de décembre 2026, dont 1 022 questions ouvertes, 128 questions à choix unique et 33 à réponses multiples.
+
+[Ouvrir Déclic](https://biggie-mj.github.io/D-clic/) · [Bibliothèque complète au format JSON](DEES.json)
+
+## Compléments de décembre 2026
+
+Les 844 ajouts couvrent les 16 politiques sociales. Ils comprennent 228 repères chronologiques, 64 QCM de dates, des mises en situation, les structures et partenaires locaux, les sigles, le positionnement de l’éducateur et les critères d’évaluation. Les références aux pages correspondent au recueil DEES de 142 pages. Une référence à une fiche est un renvoi pédagogique. Les liens externes permettent de consulter les textes et organismes associés.
+
+Sur l’accueil, « Réviser les compléments » prépare une séance de dix cartes. Choisir un ou plusieurs groupes pour cibler des thèmes. Pour ne travailler que les questions de chronologie du complément, garder « Compléments » et cocher « Dates » avec « Exiger toutes les étiquettes ». Pour inclure les cartes de la première édition, effacer les filtres.
+
 
 ## Utilisation
 
@@ -26,11 +35,11 @@ La bibliothèque ts-fsrs 6.0.1 calcule les échéances en mode « Révision espa
 - « Sauvegarde complète » contient les données personnelles, les choix et les résultats. Conserver ce fichier en lieu sûr. Vérifier le téléchargement, puis importer cette sauvegarde dans la version installée si la progression a commencé dans le fichier autonome.
 - Les données sont stockées dans IndexedDB sur l’appareil, avec une copie transitoire de reprise pendant les validations. Une seule fenêtre de révision active est conseillée. Aucune synchronisation distante. Effacer les données du navigateur, changer d’adresse, de profil ou de téléphone peut faire perdre la progression locale.
 - Les références juridiques proviennent des fiches de travail au 23 décembre 2026. Vérifier leur actualité avant usage. Certaines cartes de vocabulaire et de posture renvoient à la fiche thématique sans lien individuel. Les liens externes nécessitent un accès réseau.
-- Les mises à jour du site conservent la bibliothèque déjà initialisée. Les nouvelles cartes se diffusent par import JSON.
+- Au premier chargement de la nouvelle édition, les compléments sont ajoutés automatiquement, y compris à la restauration d’une sauvegarde de la première édition. Les cartes modifiées, le classement, le calendrier et les séances sont conservés. Une carte locale de même identifiant reste prioritaire. Sur une installation existante, ouvrir avec une connexion, laisser le cache se mettre à jour puis fermer et rouvrir l’application. Ne pas effacer les données du navigateur.
 
 ## Installation web
 
-Le dossier docs contient le site complet. Sur un hébergement HTTPS, publier son contenu avec son fichier sw.js et ses icônes dans le même répertoire. Pour GitHub Pages, utiliser une branche contenant le dossier docs comme source de publication et choisir /docs. Ne jamais déposer une sauvegarde personnelle dans le dépôt. La publication peut rendre les cartes initiales et leurs sources accessibles publiquement.
+Le dossier docs contient le site complet. Sur un hébergement HTTPS, publier son contenu avec son fichier sw.js et ses icônes dans le même répertoire. Dans ce dépôt, la racine de la branche gh-pages reçoit le contenu compilé de docs. Ne jamais déposer une sauvegarde personnelle dans le dépôt. La publication peut rendre les cartes initiales et leurs sources accessibles publiquement.
 
 Après une première ouverture connectée, vérifier la mention « Prêt hors connexion » dans les réglages. Sur iPhone, ouvrir l’adresse du site dans Safari, utiliser Partager puis Sur l’écran d’accueil et choisir l’ouverture comme app web si proposée. Tester en mode hors ligne avant un déplacement.
 

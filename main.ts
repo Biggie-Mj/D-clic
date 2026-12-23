@@ -1,4 +1,5 @@
 import {fsrs,createEmptyCard,Rating} from 'ts-fsrs'
+import {upgradeCatalog} from './catalog.cjs'
 import base from './DEES.json'
 import icons from './icons.json'
 const e=x=>String(x??'').replace(/[<>"'&]/g,k=>({'<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;','&':'&amp;'}[k]))
@@ -7,7 +8,7 @@ const day=(t=Date.now())=>{let d=new Date(t);return [d.getFullYear(),String(d.ge
 const human=t=>new Date(t).toLocaleString('fr-FR',{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'}),norm=s=>s.toLowerCase().normalize('NFD').replace(/\p{Diacritic}/gu,'')
 const copy=x=>JSON.parse(JSON.stringify(x)),mix=a=>{let b=[...a];for(let i=b.length-1;i>0;i--){let j=Math.floor(Math.random()*(i+1));[b[j],b[i]]=[b[i],b[j]]}return b}
 const fs=fsrs({enable_fuzz:false}),uniq=a=>[...new Set(a)], stamp=()=>Date.now()
-const blank=()=>({version:1,book:copy(base),marks:{},fav:[],off:[],events:[],session:null,presets:[],prefs:{goal:10,exam:'',dark:false,motion:true},page:'home',saved:'',rev:0})
+const blank=()=>({version:1,catalogEdition:base.revision,book:copy(base),marks:{},fav:[],off:[],events:[],session:null,presets:[],prefs:{goal:10,exam:'',dark:false,motion:true},page:'home',saved:'',rev:0})
 let db,S=blank(),page='home',persist=true,fail='',undoImport=null,modal=null,filter='all',query='',topic='',showN=24,current=null,draft=null,staged=null,period=0,statGroup='',clock=0,elapsed=0,locked=false
 let options={groups:[],tags:[],kind:'any',status:'any',size:10,minutes:0,shuffle:true,mode:'plan',maxNew:10,allTags:false}
 let index=new Map()
@@ -104,9 +105,25 @@ function render(top=false){
 }
 function change(fn){fn();save();render()}
 const goList=(f='all',g='')=>{filter=f;query='';topic=g;showN=24;goto('library')}
+function supplements(){
+ options={groups:[],tags:['Compléments'],kind:'any',status:'any',size:10,minutes:0,shuffle:true,mode:'plan',maxNew:10,allTags:true}
+ goto('custom')
+}
+// Entrelacer les deux séries sans modifier l’ordre des cartes dans la bibliothèque.
+function dailyPool(){
+ const original=[],added=[]
+ for(const c of active())(c.tags.includes('Compléments')?added:original).push(c)
+ const result=original.slice(0,3)
+ for(let i=0;i<added.length||i+3<original.length;i++){
+  if(added[i])result.push(added[i])
+  if(original[i+3])result.push(original[i+3])
+ }
+ return result
+}
 function home(){
- let queue=prioritize(active(),false,true).slice(0,S.prefs.goal),s=session(),resume=s&&!s.end,n=resume?s.queue.length-s.history.length:queue.length,a=active(),weaks=a.filter(c=>state(c)==='weak'),count=a.filter(c=>S.marks[c.id]).length,trained=uniq(S.events.filter(ev=>ev.day===day()&&ev.mode==='plan').map(ev=>ev.card)).length
+ let queue=prioritize(dailyPool(),false,true).slice(0,S.prefs.goal),s=session(),resume=s&&!s.end,n=resume?s.queue.length-s.history.length:queue.length,a=active(),weaks=a.filter(c=>state(c)==='weak'),count=a.filter(c=>S.marks[c.id]).length,trained=uniq(S.events.filter(ev=>ev.day===day()&&ev.mode==='plan').map(ev=>ev.card)).length
  let d=S.prefs.exam&&Math.round((Date.parse(S.prefs.exam)-Date.parse(day()))/86400000)
+ let plus=a.filter(c=>c.tags.includes('Compléments')).length
  let h=resume?'Reprendre<br>ma séance':!n?'À jour !':!count?'Politiques<br>sociales':'Révision<br>du jour'
  return `<header>${brand()}<div class="inline">${pill('sprout',trained+' / '+S.prefs.goal)}${round(()=>goto('settings'),'settings-2','Réglages')}</div></header>
  <div class="row"><h1>Aujourd’hui</h1>${d!==''&&d>=0?pill('flag',d===0?'Jour J':'J − '+d):''}</div>
@@ -114,12 +131,13 @@ function home(){
  ${cta(()=>resume?goto('review'):n?start(queue):goto('custom'),resume?'Continuer':n?'Commencer':'Séance libre')}</section>
  <div class="row caption"><small>${resume?modeNames[s.mode]:n?queue.filter(ready).length+' à échéance · '+queue.filter(c=>!due(c)).length+' inédites':'Aucune carte due'}</small>${b(why,'Pourquoi ?','circle-help')}</div>
  <div class="block"><h2>À ton rythme</h2><div class="pair">${[['rotate-ccw','À revoir',weaks.length?weaks.length+' à renforcer':'Aucune erreur',()=>weaks.length?start(prioritize(weaks).slice(0,S.prefs.goal),'retry'):goto('stats')],['sliders-horizontal','Sur mesure','Créer une séance',()=>goto('custom')]].map(([k,t,u,f])=>b(f,`<span class="row"><i class="badge">${ico(k)}</i>${ico('chevron-right')}</span>${t}<small>${u}</small>`,'','tile')).join('')}</div></div>
+ ${plus?b(supplements,`<i class="badge">${ico('book-open')}</i><div>Réviser les compléments<small>${plus} cartes · Choisir ma séance</small></div><span class="chev">${ico('chevron-right')}</span>`,'','panel summary'):''}
  ${b(()=>goto('stats'),meter(count,a.length,Math.round(100*count/(a.length||1))+'%')+`<div>Ma progression<small>${count} / ${a.length} cartes étudiées</small></div><span class="chev">${ico('chevron-right')}</span>`,'','panel summary')}
  ${s?.end?b(()=>goto('end'),'Dernier bilan','flag'):b(()=>goto('io'),'Importer ou sauvegarder','file-up')}`
 }
 function why(){dialog('Ta sélection',()=>`<p>Les cartes dues passent en premier, en commençant par les erreurs. Déclic complète avec des nouveautés et espace les variantes d’une même notion.</p><p>L’objectif compte les cartes distinctes travaillées en révision espacée aujourd’hui. Le temps est estimé à 36 secondes par carte.</p><p>Une séance libre ou une reprise te permet de t’entraîner sans repousser ta prochaine échéance.</p>${cta(()=>goto('settings'),'Régler mon objectif')}`)}
 
-const source=c=>`<div class="sources">${(c.sourceIds||[]).map(id=>S.book.sources.find(r=>r.id===id)).filter(Boolean).map(r=>`<a target="_blank" rel="noopener noreferrer" href="${e(r.url)}">${e(r.title)}${ico('external-link')}</a>`).join('')}${c.id?.startsWith('dees')?'<small>Fiches DEES · édition du 23 décembre 2026</small>':''}</div>`
+const source=c=>`<div class="sources">${(c.sourceIds||[]).map(id=>S.book.sources.find(r=>r.id===id)).filter(Boolean).map(r=>`<a target="_blank" rel="noopener noreferrer" href="${e(r.url)}">${e(r.title)}${ico('external-link')}</a>`).join('')}${c.id?.startsWith('dees')?'<small>'+e(c.reference||'Fiches DEES')+' · 23 déc. 2026</small>':''}</div>`
 const extra=c=>`${c.explanation?'<p>'+e(c.explanation)+'</p>':''}${c.tip?'<div class="note"><b>'+ico('lightbulb')+'À retenir</b>'+e(c.tip)+'</div>':''}${source(c)}`
 function fav(c){let on=S.fav.includes(c.id);return round(()=>change(()=>{S.fav=on?S.fav.filter(x=>x!==c.id):[...S.fav,c.id]}),'bookmark',on?'Retirer des favoris':'Ajouter aux favoris',on?'on':'')}
 function review(){
@@ -162,7 +180,7 @@ function field(label,n,v='',kind='text',props=''){return `<label>${label}${kind=
 function select(label,n,pairs,v){return `<label>${label}<select id="${n}">${pairs.map(([x,t])=>`<option value="${e(x)}" ${String(x)===String(v)?'selected':''}>${e(t)}</option>`).join('')}</select></label>`}
 const val=n=>$('#'+n).value.trim(),pairGroups=()=>groups().map(g=>[g.id,g.name]),types=[['recall','Rappel libre'],['single','Choix unique'],['multiple','Choix multiple']]
 function matches(c,f){return f==='any'||f==='all'||(f==='fav'?S.fav.includes(c.id):f==='due'?ready(c):f==='off'?S.off.includes(c.id):state(c)===f)}
-function selected(){return items().filter(c=>S.off.includes(c.id)===(filter==='off')&&matches(c,filter)&&(!topic||c.groupIds.includes(topic))&&norm([c.prompt,c.answer,c.tags,group(c),...(c.options||[]).map(o=>o.text)].join(' ')).includes(norm(query)))}
+function selected(){return items().filter(c=>S.off.includes(c.id)===(filter==='off')&&matches(c,filter)&&(!topic||c.groupIds.includes(topic))&&norm([c.prompt,c.answer,c.tags,c.explanation,c.tip,group(c),...(c.options||[]).map(o=>o.text)].join(' ')).includes(norm(query)))}
 function library(){return top('Mes cartes')+`<div class="pair">${cta(()=>editor(),'Créer','plus')}${b(()=>goto('io'),'Importer','file-up','cta alt')}</div>
  ${field('Rechercher','search',query,'search','placeholder="Un mot, un sigle, une étiquette…"')}
  ${select('Groupe','group',[['','Tous les groupes'],...pairGroups()],topic)}
@@ -243,7 +261,7 @@ function custom(){
  ${select('Mode','mode',Object.entries(modeNames).slice(0,3),o.mode)}
  <small>${o.mode==='plan'?'Adapte les prochaines échéances. Les cartes dues passent en premier.':o.mode==='exam'?'Correction des QCM au bilan. Les questions ouvertes restent autoévaluées. Calendrier inchangé.':'Entraînement sans modification du calendrier.'}</small>
  <details class="panel inspect"><summary>Groupes · ${o.groups.length||'Tous'}</summary><div class="chips">${chips('groups',pairGroups())}</div></details>
- <details class="panel inspect"><summary>Étiquettes · ${o.tags.length||'Toutes'}</summary><div class="chips">${chips('tags',tags.map(t=>[t,t]))}${choice(()=>{o.allTags=!o.allTags;render()},o.allTags,'Exiger toutes les étiquettes','check-check')}</div></details>
+ <details class="panel inspect"><summary>Étiquettes · ${o.tags.length===1?e(o.tags[0]):o.tags.length||'Toutes'}</summary><div class="chips">${chips('tags',tags.map(t=>[t,t]))}${choice(()=>{o.allTags=!o.allTags;render()},o.allTags,'Exiger toutes les étiquettes','check-check')}</div></details>
  ${select('État des cartes','status',Object.entries(names).filter(([x])=>!['off','all'].includes(x)),o.status)}
  ${select('Exercice','kind',[['any','Tous'],['recall','Rappel libre'],['quiz','QCM']],o.kind)}
  <div class="split">${select('Cartes max.','size',nums([3,5,10,15,20,30,50,100,0]),o.size)}${select('Durée cible (min)','minutes',nums([0,5,10,15,20,30,45,60]),o.minutes)}</div>
@@ -300,7 +318,7 @@ function preview(raw){
  const x=JSON.parse(raw)
  if(x.format==='declic-backup'){
  need(x.version===1,'Version de sauvegarde non prise en charge');validateStore(x.state)
- dialog('Restaurer',()=>`<p>${x.state.book.cards.length} cartes · ${x.state.events.length} réponses. Cette opération remplace la bibliothèque et la progression actuelles.</p>${b(backup,'Sauvegarder avant','download')}${cta(()=>{if(!confirm('Remplacer les données locales ?'))return;undoImport=copy(S);let rev=S.rev;S=x.state;S.rev=rev;reindex();goto('home');toast('Sauvegarde restaurée')},'Restaurer ces données')}`);return}
+ dialog('Restaurer',()=>`<p>${x.state.book.cards.length} cartes · ${x.state.events.length} réponses. Cette opération remplace la bibliothèque et la progression actuelles.</p>${b(backup,'Sauvegarder avant','download')}${cta(()=>{if(!confirm('Remplacer les données locales ?'))return;undoImport=copy(S);let rev=S.rev;S=x.state;S.rev=rev;upgradeCatalog(S,base);reindex();goto('home');toast('Sauvegarde restaurée')},'Restaurer ces données')}`);return}
  validate(x)
  let fresh=[],update=[],conflict=[],same=0,groups0=groups(),sources=S.book.sources
  for(let g of x.groups){let old=groups0.find(v=>v.id===g.id);need(!old||norm(g.name)===norm(old.name),'Un autre groupe porte déjà l’identifiant '+g.id+'. Renomme cet identifiant et ses références.')}
@@ -356,6 +374,7 @@ async function init(){
  const u=JSON.parse(localStorage.getItem('clairiere:pending'))
  if(u&&u.parent===S.rev&&u.rev===S.rev+1){const next={...S,session:u.session,events:u.events,marks:u.marks,fav:u.fav,page:u.page};validateStore(next);S=next;store()}
  }catch{}}catch{persist=false}
+ if(persist&&upgradeCatalog(S,base))store()
  reindex();page=S.page==='review'&&session()&&!session().end?'review':S.page==='end'&&session()?.end?'end':'home'
  render()
  if('serviceWorker' in navigator&&location.protocol!=='file:'){

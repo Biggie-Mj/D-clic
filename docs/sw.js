@@ -1,4 +1,4 @@
-const cache='declic-clairiere-25b4b45f2d84'
+const cache='declic-clairiere-c382d14a23d4'
 const files=['./','./index.html','./manifest.webmanifest','./192.png','./512.png','./180.png','./icon.svg']
 self.addEventListener('install',e=>e.waitUntil(caches.open(cache).then(async c=>{for(const path of files)await c.add(new Request(path,{cache:'reload'}))}).then(()=>self.skipWaiting())))
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith('declic-clairiere-')&&k!==cache).map(k=>caches.delete(k)))).then(()=>self.clients.claim())))

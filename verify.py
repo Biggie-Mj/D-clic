@@ -1,5 +1,6 @@
 from smoke import *
 from pathlib import Path
+BASE = len(json.loads(Path('DEES.json').read_text())['cards'])
 def press(s):
  p.get_by_role('button',name=s,exact=True).first.tap()
 def home():
@@ -37,7 +38,7 @@ tap('.pair .cta');select('#kind','multiple');setVal('#prompt','QCM ?')
 for k,t1 in enumerate(['mon','ton','ils']):
  r=p.locator('.optform').nth(k);r.locator('input').nth(1).fill(t1)
  if k<2:r.locator('input').nth(0).check()
-press('Enregistrer');wait();assert len(read()['book']['cards'])==341
+press('Enregistrer');wait();assert len(read()['book']['cards'])==BASE+2
 print('editor ok')
 tap('.alt')
 def preview(j):
@@ -45,7 +46,7 @@ def preview(j):
 x=json.load(open('test-pack.json'))
 for c in x['cards']:c['id']='import.'+c['id']
 x['cards'][0]['id']='newtest'
-preview(x);wait();print(p.locator('dialog').inner_text()[:100]);tap('dialog .cta');wait();assert len(read()['book']['cards'])==344
+preview(x);wait();print(p.locator('dialog').inner_text()[:100]);tap('dialog .cta');wait();assert len(read()['book']['cards'])==BASE+5
 preview(x);wait();assert p.locator('dialog .cta').is_disabled()
 tap('dialog button')
 x['cards'][0]['prompt']='Changed';x['cards'][0]['revision']=2
