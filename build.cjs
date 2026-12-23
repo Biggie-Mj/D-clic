@@ -1,0 +1,7 @@
+const fs=require('node:fs'),read=p=>fs.readFileSync(p,'utf8'),write=(f,t)=>fs.writeFileSync(f,t)
+const code=require('esbuild').buildSync({entryPoints:['main.ts'],target:'es2022',bundle:true,format:'iife',write:false,minify:true,platform:'browser',charset:'utf8'}).outputFiles[0].text
+const css=read('fonts.css')+read('style.css').replace('ART',fs.readFileSync('mascottes.png').toString('base64'))
+let html='<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#206049"><meta name="apple-mobile-web-app-capable" content="yes"><title>Déclic · Clairière</title><link rel="icon" href="icon.svg"><link rel="apple-touch-icon" href="180.png"><link rel="manifest" href="manifest.webmanifest"><style>'+css+'</style></head><body><div id="warning" role="alert"></div><div id="shell"><main class="bois"><dialog id="modal"></dialog><div class="inner"><h1>Déclic</h1><p>Préparation des cartes…</p></div></main></div><div id="toast" role="status"></div><script>'+code.replaceAll('</script','<\\/script')+'</script></body></html><!--'+read('licences.txt').replaceAll('--','—')+'-->'
+html=html.replace('<dialog id="modal"></dialog>','').replace('<div id="toast"','<div class="bois"><dialog id="modal"></dialog></div><div id="toast"')
+write('docs/index.html',html)
+write('docs/sw.js',read('worker.js').replace('HASH',require('node:crypto').createHash('sha256').update(html+read('worker.js')).digest('hex').slice(0,12)))

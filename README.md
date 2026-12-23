@@ -1,0 +1,53 @@
+# Déclic · Clairière
+
+Application de révision francophone pour téléphone, sans compte. Cette édition est livrée avec 339 cartes issues des 16 fiches DEES de décembre 2026.
+
+## Utilisation
+
+Le fichier docs/index.html contient l’application autonome. On peut le tester dans un navigateur autorisant JavaScript et le stockage des fichiers locaux. La prévisualisation d’un fichier dans une messagerie ou dans Fichiers sur iPhone peut rester statique. Pour un usage quotidien, privilégier la version installée depuis une adresse HTTPS stable.
+
+1. Sur l’accueil, « Commencer » lance la sélection. Essaie de retrouver la réponse avant de toucher la carte. Choisis « À revoir » pour une réponse partielle. Pour un QCM, coche tout ce qui s’applique, puis valide.
+2. « Cartes » permet de rechercher, créer, modifier, dupliquer, archiver et classer des cartes. Les filtres portent sur toute la sélection, y compris les résultats situés au-delà de la première page.
+3. « Séances » permet de combiner groupes, étiquettes, état et format. « Mémoriser » enregistre un filtre réutilisable. La durée cible donne une estimation de la taille de séance. Elle ne coupe jamais une réponse.
+4. « Progrès » sépare rappels libres, quiz et reprises. Le calendrier inclut les retards dans le premier jour. Les chiffres de l’état des cartes sont cumulatifs. Le filtre de période porte sur les essais.
+5. Les réglages permettent de changer l’objectif, d’activer Clairière de nuit et de fixer la date du devoir. Le rythme suggéré de découverte divise le nombre de cartes inédites par les jours restants.
+6. La pause garde une séance en cours. Commencer une nouvelle séance après confirmation conserve les résultats validés.
+
+## Mémoire
+
+La bibliothèque ts-fsrs 6.0.1 calcule les échéances en mode « Révision espacée ». Les deux évaluations correspondent à Again et Good. Un indice utilisé compte comme une notion à renforcer. Une bonne réponse en QCM ne valide pas le rappel libre associé. Le libellé « Acquise en rappel » exige deux rappels réussis après le jour de découverte, à des dates distinctes, dont un après sept jours au moins, sans erreur intermédiaire. C’est une règle d’affichage de Déclic.
+
+« À revoir » sert à refaire des erreurs sans allonger l’intervalle. La carte peut donc encore apparaître comme fragile jusqu’à une nouvelle réussite en révision espacée. « Séance libre » et « Examen blanc » conservent aussi le calendrier. En examen, les corrections des QCM sont différées au bilan, les réponses ouvertes sont autoévaluées. L’annulation revient sur la dernière validation.
+
+## Importer et sauvegarder
+
+- Pour partager des cartes, exporter uniquement le contenu ou la sélection. Le fichier exemple.json fournit les trois formats. Le schéma format.schema.json décrit les champs. Les identifiants sont stables et uniques. Les groupes et sources référencés doivent figurer dans le même fichier.
+- Pour mettre une carte à jour, conserver son identifiant et augmenter revision. Une version différente de rang égal ou inférieur est signalée comme conflit. Pour un changement de fond, décocher la conservation du calendrier. Les identifiants dupliqués dans un fichier sont refusés. Les sources HTTP non chiffrées sont refusées.
+- « Sauvegarde complète » contient les données personnelles, les choix et les résultats. Conserver ce fichier en lieu sûr. Vérifier le téléchargement, puis importer cette sauvegarde dans la version installée si la progression a commencé dans le fichier autonome.
+- Les données sont stockées dans IndexedDB sur l’appareil, avec une copie transitoire de reprise pendant les validations. Une seule fenêtre de révision active est conseillée. Aucune synchronisation distante. Effacer les données du navigateur, changer d’adresse, de profil ou de téléphone peut faire perdre la progression locale.
+- Les références juridiques proviennent des fiches de travail au 23 décembre 2026. Vérifier leur actualité avant usage. Certaines cartes de vocabulaire et de posture renvoient à la fiche thématique sans lien individuel. Les liens externes nécessitent un accès réseau.
+- Les mises à jour du site conservent la bibliothèque déjà initialisée. Les nouvelles cartes se diffusent par import JSON.
+
+## Installation web
+
+Le dossier docs contient le site complet. Sur un hébergement HTTPS, publier son contenu avec son fichier sw.js et ses icônes dans le même répertoire. Pour GitHub Pages, utiliser une branche contenant le dossier docs comme source de publication et choisir /docs. Ne jamais déposer une sauvegarde personnelle dans le dépôt. La publication peut rendre les cartes initiales et leurs sources accessibles publiquement.
+
+Après une première ouverture connectée, vérifier la mention « Prêt hors connexion » dans les réglages. Sur iPhone, ouvrir l’adresse du site dans Safari, utiliser Partager puis Sur l’écran d’accueil et choisir l’ouverture comme app web si proposée. Tester en mode hors ligne avant un déplacement.
+
+- [Configuration de GitHub Pages](https://docs.github.com/fr/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site)
+- [Guide Apple pour Safari sur iPhone](https://support.apple.com/fr-fr/guide/iphone/iph42ab2f3a7/ios)
+
+## Développement
+
+Le site déjà compilé fonctionne sans serveur applicatif. Pour reconstruire, utiliser Node.js 24 et lancer les commandes suivantes à la racine du dossier.
+
+```sh
+npm ci
+npm test
+npm run build
+python3 -m http.server 8080 --directory docs
+```
+
+Ouvrir http://localhost:8080 dans un navigateur. Les sources principales sont main.ts, style.css, DEES.json, worker.js et build.cjs. Les licences des polices, des pictogrammes et de ts-fsrs sont dans licences.txt. L’illustration d’origine est intégrée localement.
+
+Pour les essais tactiles, installer Python, Playwright et Chromium, puis exécuter python3 verify.py et python3 morechecks.py. Ces tests utilisent un profil temporaire. Ils créent des fichiers de contrôle dans le répertoire courant. Les essais ont été réalisés sur Chromium avec simulation tactile. Safari sur iPhone et Android physique restent à valider.
