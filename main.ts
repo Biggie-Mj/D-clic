@@ -8,22 +8,41 @@ const day=(t=Date.now())=>{let d=new Date(t);return [d.getFullYear(),String(d.ge
 const human=t=>new Date(t).toLocaleString('fr-FR',{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'}),norm=s=>s.toLowerCase().normalize('NFD').replace(/\p{Diacritic}/gu,'')
 const copy=x=>JSON.parse(JSON.stringify(x)),mix=a=>{let b=[...a];for(let i=b.length-1;i>0;i--){let j=Math.floor(Math.random()*(i+1));[b[j],b[i]]=[b[i],b[j]]}return b}
 const fs=fsrs({enable_fuzz:false}),uniq=a=>[...new Set(a)], stamp=()=>Date.now()
-const blank=()=>({version:1,catalogEdition:base.revision,book:copy(base),marks:{},fav:[],off:[],events:[],session:null,presets:[],prefs:{goal:10,exam:'',dark:false,motion:true},page:'home',saved:'',rev:0})
+const blank=()=>({version:1,shelf:{docs:[],meta:{},size:17},catalogEdition:base.revision,book:copy(base),marks:{},fav:[],off:[],events:[],session:null,presets:[],prefs:{goal:10,exam:'',dark:false,motion:true},page:'home',saved:'',rev:0})
 let db,S=blank(),page='home',persist=true,fail='',undoImport=null,modal=null,filter='all',query='',topic='',showN=24,current=null,draft=null,staged=null,period=0,statGroup='',clock=0,elapsed=0,locked=false
 let options={groups:[],tags:[],kind:'any',status:'any',size:10,minutes:0,shuffle:true,mode:'plan',maxNew:10,allTags:false}
 let index=new Map()
 function reindex(){index=new Map(S.book.cards.map(c=>[c.id,c]))}
 const get=id=>index.get(id),items=()=>S.book.cards,groups=()=>S.book.groups,active=()=>items().filter(c=>!S.off.includes(c.id)),gname=id=>groups().find(g=>g.id===id)?.name||'Sans groupe',group=c=>c.groupIds?.map(gname).join(' · ')||'Sans groupe'
-function openDB(){return new Promise((ok,no)=>{const a=indexedDB.open('declic-clairiere',1);a.onupgradeneeded=()=>a.result.createObjectStore('journal');a.onsuccess=()=>{db=a.result;const t=db.transaction('journal').objectStore('journal').get('app');t.onsuccess=()=>ok(t.result);t.onerror=()=>no(t.error)};a.onerror=()=>no(a.error);a.onblocked=()=>no()})}
-function store(){
+function openDB(){return new Promise((ok,no)=>{const a=indexedDB.open('declic-clairiere',1);a.onupgradeneeded=()=>a.result.createObjectStore('journal');a.onsuccess=()=>{db=a.result;const tx=db.transaction('journal'),o=tx.objectStore('journal'),t=o.get('app'),cards=o.get('cards'),shelf=o.get('shelf')
+ tx.oncomplete=()=>{let x=t.result;if(x&&x.split){x.book=cards.result;x.shelf=shelf.result;delete x.split}ok(x)}
+ tx.onabort=()=>no(tx.error)};a.onerror=()=>no(a.error);a.onblocked=()=>no()})}
+let storedBook,storedShelf
+function asset(key){
+ return new Promise((ok,no)=>{const a=db.transaction('journal').objectStore('journal').get('file:'+key);a.onsuccess=()=>ok(a.result);a.onerror=()=>no(a.error)})
+}
+function store(files=[]){
  if(!persist||fail)return
  try{
- let last=S.rev;S.rev++;let snapshot=copy(S)
+ let last=S.rev;S.rev++
+ const {book,shelf,...state}=S
+ const snapshot=structuredClone({...state,split:true})
+ const cards=storedBook===book?null:structuredClone(book),docs=storedShelf===shelf?null:structuredClone(shelf)
+ storedBook=book;storedShelf=shelf
  if(page==='review'||page==='end'){
  try{localStorage.setItem('clairiere:pending',JSON.stringify({parent:last,rev:S.rev,session:S.session,events:S.events,marks:S.marks,fav:S.fav,page}))}catch{}
  }
  let t=db.transaction('journal','readwrite'),o=t.objectStore('journal'),r=o.get('app')
- r.onsuccess=()=>{if((r.result?.rev||0)!==last){fail='Modifications dans un autre onglet. Recharge cette page avant de continuer.';t.abort();return}o.put(snapshot,'app')}
+ r.onsuccess=()=>{if((r.result?.rev||0)!==last){fail='Modifications dans un autre onglet. Recharge cette page avant de continuer.';t.abort();return}if(r.result&&!r.result.split)o.put(r.result,'before2')
+ if(cards)o.put(cards,'cards')
+ if(docs){
+  o.put(docs,'shelf')
+  const keep=new Set([...docs.docs,...(undoImport?.shelf?.docs||[])].map(d=>'file:'+d.file))
+  const keys=o.getAllKeys(IDBKeyRange.bound('file:','file;'))
+  keys.onsuccess=()=>{for(const key of keys.result)if(!keep.has(key))o.delete(key)}
+ }
+ for(const [id,file] of files)o.put(file,'file:'+id)
+ o.put(snapshot,'app')}
  t.oncomplete=()=>{try{if((JSON.parse(localStorage.getItem('clairiere:pending'))?.rev||0)<=snapshot.rev)localStorage.removeItem('clairiere:pending')}catch{}}
  t.onabort=()=>{fail=fail||'Écriture impossible. Exporte ta sauvegarde avant de quitter.';warn()}
  }catch{fail='Stockage indisponible. Exporte tes données avant de quitter.';warn()}
@@ -32,7 +51,13 @@ function warn(){$('#warning').textContent=fail||(!persist?'Stockage indisponible
 const save=()=>{S.page=page;store()}
 function download(obj,name){let link=document.createElement('a');let u=URL.createObjectURL(new Blob([JSON.stringify(obj,null,2)],{type:'application/json'}));link.href=u;link.download=name;document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(u),3000)}
 const packOf=cs=>({...S.book,id:'selection.'+uid(),title:'Ma sélection',cards:cs,groups:groups().filter(g=>cs.some(c=>c.groupIds.includes(g.id))),sources:S.book.sources.filter(r=>cs.some(c=>c.sourceIds?.includes(r.id)))})
-function backup(){S.saved=day();download({format:'declic-backup',version:1,state:S},'Declic-sauvegarde-'+day()+'.json');save();toast('Export demandé. Vérifie le fichier dans tes téléchargements.')}
+async function backup(){try{
+ let files={}
+ for(const d of S.shelf.docs)if(d.file&&!files[d.file]){
+ const blob=await asset(d.file);if(!blob)throw Error()
+ files[d.file]=await new Promise((ok,no)=>{let reader=new FileReader();reader.onload=()=>ok(reader.result);reader.onerror=no;reader.readAsDataURL(blob)})
+ }
+ S.saved=day();download({format:'declic-backup',version:1,state:S,files},'Declic-sauvegarde-'+day()+'.json');save();toast('Export demandé. Vérifie le fichier dans tes téléchargements.')}catch{toast('Sauvegarde incomplète. Vérifie le stockage et les pièces jointes.')}}
 const due=c=>S.marks[c.id]?.fs?.due,ready=c=>!!due(c)&&Date.parse(due(c))<=stamp()
 function state(c){const m=S.marks[c.id];if(!m)return 'new';if(!m.ok)return 'weak';if(c.type!=='recall')return 'quiz';return m.acquired?'solid':'work'}
 const names={new:'Nouvelle',weak:'À renforcer',quiz:'Reconnue en QCM',solid:'Acquise en rappel',work:'En consolidation',due:'À échéance',fav:'Favoris',off:'Archivées',all:'Toutes',any:'Toutes'}
@@ -59,13 +84,23 @@ function schedule(c,ok,t){
  let days=ok?uniq([...(m.days||[]),day(t)]):[],first=m.first||t
  S.marks[c.id]={fs:copy(next),ok,first,days,acquired:ok&&c.type==='recall'&&days.filter(d=>d!==day(first)).length>=2&&t-first>=604800000,last:t}
 }
+let audio,gesture
+function feedbackFX(ok){
+ try{
+ if(S.prefs.buzz)navigator.vibrate?.(ok?15:30)
+ if(S.prefs.sound){audio??=new AudioContext();let o=audio.createOscillator(),v=audio.createGain();o.frequency.value=ok?660:330;v.gain.value=.045;v.gain.exponentialRampToValueAtTime(.001,audio.currentTime+.18);o.connect(v).connect(audio.destination);o.start();o.stop(audio.currentTime+.2)}
+ }catch{}
+ const fx=document.createElement('span');fx.className='effect '+(ok?'good':'again');fx.textContent=ok?'✓  Bien joué !':'À revoir';fx.setAttribute('role','status');fx.prepend(Object.assign(document.createElement('span'),{className:'pic set5',style:'background-position:'+((S.events.length%4)*100/3)+'% '+(ok?100/3:200/3)+'%'}));document.body.append(fx);setTimeout(()=>fx.remove(),700)
+}
+document.addEventListener('touchstart',ev=>{gesture=ev.target.closest('.flip .back')&&!ev.target.closest('button,a')&&ev.touches.length===1?ev.touches[0]:null},{passive:true})
+document.addEventListener('touchend',ev=>{if(!gesture)return;let t=ev.changedTouches[0],x=t.clientX-gesture.clientX,y=t.clientY-gesture.clientY;gesture=null;if(Math.abs(x)>95&&Math.abs(y)<38&&!getSelection()?.toString())record(x>0)},{passive:true})
 function record(success){
  let s=session(),c=nowCard();if(page!=='review'||!s||s.end||!c||locked)return
  if(c.type==='recall'?!s.back:!s.judged)return
  locked=true;setTimeout(()=>locked=false,250);tick()
  let ok=!!success&&!s.help,t=stamp(),ms=Math.max(0,elapsed),ev={id:uid(),sid:s.id,card:c.id,rev:c.revision||1,type:c.type,ok,mode:s.mode,t,ms,day:day(t),aid:!!s.help,sel:s.sel.slice(),prior:S.marks[c.id]?.last||null}
  let prev=S.marks[c.id]||null
- if(s.mode==='plan')schedule(c,ok,t)
+ if(s.mode!=='exam')feedbackFX(ok);if(s.mode==='plan')schedule(c,ok,t)
  s.history.push({...ev,prev});S.events.push(ev);s.spent+=ms;s.sel=[];s.back=s.judged=s.help=false;clock=elapsed=0
  s.end=s.history.length===s.queue.length;goto(s.end?'end':'review')
 }
@@ -81,26 +116,32 @@ function choice(fn,on,label,icon='',cl='chip'){return b(fn,label,icon,cl+(on?' s
 const round=(fn,k,t,cl='')=>b(fn,'',k,'round '+cl,'aria-label="'+e(t)+'" title="'+e(t)+'"'),cta=(fn,t,k='arrow-right',disable=false)=>b(fn,t+ico(k),'','cta',disable?'disabled':''),pill=(k,t)=>`<span class="pill">${ico(k)}${t}</span>`
 const pet='<span class="pet" aria-hidden="true"></span>',brand=()=>`<div class="brand">${ico('leaf')}Déclic</div>`
 const bar=(n,m)=>`<div class="track"><i style="width:${100*n/(m||1)}%"></i></div>`,meter=(n,m,lab)=>`<span class="meter" style="--pct:${100*n/(m||1)}%"><b>${lab||n+'/'+m}</b></span>`
-const top=(title,k='settings-2',fn=()=>goto('settings'))=>`<header>${brand()}${round(fn,k,k==='settings-2'?'Réglages et sauvegardes':'Retour')}</header><h1>${title}</h1>`
-const nav=()=>'<nav aria-label="Navigation">'+['home','library','custom','stats'].map((p,i)=>b(()=>goto(p),'<i>'+ico(['house','layers','sliders-horizontal','chart-no-axes-column'][i])+'</i>'+['Accueil','Cartes','Séances','Progrès'][i],'',page===p?'on':'',page===p?'aria-current="page"':'')).join('')+'</nav>'
+const top=(title,k='settings-2',fn=()=>goto('settings'))=>`<header>${brand()}${round(fn,k,k==='settings-2'?'Réglages et sauvegardes':'Retour')}</header><div class="row heading"><h1>${title}</h1>${['library','custom','stats','shelf'].includes(page)?sprite(6,{library:1,custom:2,stats:3,shelf:4}[page]):''}</div>`
+const positions={}
+function jump(p){const y=positions[p]||0;const from=$('nav .on i')?.getBoundingClientRect().left;goto(p);scrollTo(0,y)
+ const marker=$('nav .on i')
+ if(marker&&from!=null&&S.prefs.motion&&!matchMedia('(prefers-reduced-motion: reduce)').matches)marker.animate([{transform:'translateX('+(from-marker.getBoundingClientRect().left)+'px)',opacity:.4},{transform:'translateX(0)',opacity:1}],{duration:200,easing:'ease-out'})
+}
+const nav=()=>'<nav aria-label="Navigation">'+['home','library','shelf','custom','stats'].map((p,i)=>b(()=>jump(p),'<i>'+ico(['house','layers','book-open','sliders-horizontal','chart-no-axes-column'][i])+'</i>'+['Accueil','Cartes','Fiches','Séances','Progrès'][i],'',page===p?'on':'',page===p?'aria-current="page"':'')).join('')+'</nav>'
 let timer
 function toast(t){let n=$('#toast');n.textContent=t;clearTimeout(timer);timer=setTimeout(()=>n.textContent='',3600)}
-function close(){modal=null;$('#modal').close();$('#modal').innerHTML=''}
+function close(){let update=!!$('#tracking');modal=null;$('#modal').close();$('#modal').innerHTML='';if(update)render()}
 function dialog(title,content){
  modal=true;dialogActs=[];let d=$('#modal');d.innerHTML=`<header><h2>${e(title)}</h2>${round(close,'x','Fermer')}</header><div class="block">${content()}</div>`
  if(!d.open)d.showModal()
 }
 document.addEventListener('click',ev=>{let x=ev.target.closest('[data-ev]');if(!x)return;const code=x.dataset.ev;(code[0]==='m'?dialogActs:acts)[+code.slice(1)]?.()})
-$('#modal').oncancel=()=>{modal=null}
-function goto(p){if(modal)close();if(page==='review')tick();page=p;clock=0;save();render(true)}
+$('#modal').oncancel=ev=>{ev.preventDefault();close()}
+function goto(p){positions[page]=scrollY;if(modal)close();if(page==='review')tick();page=p;clock=0;save();render(true)}
 function render(top=false){
- const expanded=top?[]:Array.from(document.querySelectorAll('#conf details'),t=>[t.open,t.querySelector('.chips')?.scrollTop])
- if(modal)close();acts=[]
+ const adv=$('#expert')?.open;const expanded=top?[]:Array.from(document.querySelectorAll('#conf details'),t=>[t.open,t.querySelector('.chips')?.scrollTop])
+ if(modal){modal=null;$('#modal').close();$('#modal').innerHTML=''}acts=[]
  document.body.classList.toggle('dark',S.prefs.dark);document.body.classList.toggle('calm',!S.prefs.motion);warn()
- let fn={home,library,custom,review,end,settings,stats,io,edit}[page]||home
- root.innerHTML=`<div class="inner ${page}">${fn()}</div>${['review','end','edit'].includes(page)?'':nav()}`
- document.querySelectorAll('#conf details').forEach((t,i)=>{t.open=!!expanded[i]?.[0];if(t.open)t.querySelector('.chips').scrollTop=expanded[i][1]||0})
- if(top)scrollTo(0,0)
+ let fn={home,library,shelf,reader,custom,review,end,settings,stats,io,edit}[page]||home
+ root.innerHTML=`<div class="inner ${page}">${fn()}</div>${['review','end','edit','reader'].includes(page)?'':nav()}`
+ document.querySelectorAll('#conf details').forEach((t,i)=>{t.open=!!expanded[i]?.[0];if(t.open){let chips=t.querySelector('.chips');if(chips)chips.scrollTop=expanded[i][1]||0}})
+ if(adv&&$('#expert'))$('#expert').open=true; if(top){scrollTo(0,0);$('.inner').classList.add('enter')}
+ if(page==='reader')afterRead();else if(attachmentURL){URL.revokeObjectURL(attachmentURL);attachmentURL=''}
  if(page==='review')tick()
 }
 function change(fn){fn();save();render()}
@@ -157,7 +198,7 @@ function turn(){
 const undoBtn=()=>session()?.history.length&&session().history.at(-1).id===S.events.at(-1)?.id?b(undo,'Annuler la dernière réponse','undo-2'):''
 function actions(){
  let s=session(),c=nowCard()
- return (s.back?`<small>${s.help?'Avec indice · à reprendre sans aide':'Tous les points essentiels étaient présents ?'}</small><div class="pair">${b(()=>record(false),'À revoir','x','answer')}${b(()=>record(true),s.help?'Avec aide':'Je savais','check','answer')}</div>`:
+ return (s.back?`<small>${s.help?'Avec indice · à reprendre sans aide':'Balayer ← À revoir · Je savais →'}</small><div class="pair">${b(()=>record(false),'À revoir','x','answer')}${b(()=>record(true),s.help?'Avec aide':'Je savais','check','answer')}</div>`:
  `${c.hint?(s.help?'<p>'+e(c.hint)+'</p>':b(()=>change(()=>s.help=true),'Voir un indice','lightbulb')):'<p class="tip">Formule ta réponse de mémoire.</p>'}`)+undoBtn()
 }
 function correct(c,ids){return c.correctOptionIds.length===ids.length&&ids.every(id=>c.correctOptionIds.includes(id))}
@@ -165,14 +206,16 @@ function feedback(c,ids,order){return order.map(id=>{let o=c.options.find(x=>x.i
 return `<div class="option ${v===u?'ok':'ko'}"><i>${ico(v===u?'check':'x')}</i><div><small>${v?(u?'Bonne sélection':'Réponse oubliée'):(u?'Choix incorrect':'Bien écartée')}</small><br>${e(o.text)}<p>${e(o.explanation||'')}</p></div></div>`}).join('')+extra(c)}
 function quiz(c){
  const s=session(),multiple=c.type==='multiple',ok=correct(c,s.sel),exam=s.mode==='exam'
- function pick(id){if(s.judged)return;s.sel=multiple?s.sel.includes(id)?s.sel.filter(v=>v!==id):[...s.sel,id]:[id];save();render()}
+ function pick(id){if(s.judged)return;s.sel=multiple?s.sel.includes(id)?s.sel.filter(v=>v!==id):[...s.sel,id]:[id];save()
+ document.querySelectorAll('.options .option').forEach((el,i)=>{const on=s.sel.includes(s.orders[c.id][i]);el.setAttribute('aria-pressed',String(on));el.querySelector('i').innerHTML=on?ico('check'):String.fromCharCode(65+i)})
+ $('.grow + .cta').disabled=!s.sel.length}
  return `<div class="quizHead">${fox(c)}<div>${pill('list-checks',multiple?'Plusieurs réponses possibles':'Une seule réponse')}<p class="topic">${e(group(c))}</p></div></div><h1 class="question copy">${e(c.prompt)}</h1>${s.judged?'<b role="status">'+(ok?'Tout juste !':'À revoir · Lis les explications.')+'</b>':''}
  <div class="options">${s.judged?feedback(c,s.sel,s.orders[c.id]):s.orders[c.id].map((id,i)=>{let on=s.sel.includes(id);return b(()=>pick(id),`<i>${on?ico('check'):String.fromCharCode(65+i)}</i>${e(c.options.find(o=>o.id===id).text)}`,'','option','aria-pressed="'+on+'"')}).join('')}</div>
  <div class="grow"></div>${s.judged?cta(()=>record(ok),'Continuer'):cta(()=>{if(locked)return;s.judged=true;if(exam)record(ok);else{save();render(true)}},exam?'Enregistrer':'Vérifier','check-check',!s.sel.length)}${undoBtn()}`
 }
 function end(){
  let s=session(),bad=s.history.filter(h=>!h.ok).map(h=>get(h.card)).filter(Boolean),n=s.history.length
- return `<header>${brand()}${pill('flag',modeNames[s.mode])}</header><h1>${s.mode==='retry'?'Reprise terminée':'Séance terminée'}</h1><div class="panel banner">${pet}<div><h2>${n-bad.length} sur ${n}</h2><p>${bad.length?'Reviens sur les erreurs sans aide.':'Bravo ! Teste à nouveau ta mémoire un autre jour.'}</p></div></div>${bad.length?cta(()=>start(bad,'retry'),'Revoir mes erreurs ('+bad.length+')','rotate-ccw'):''}${undoBtn()}${b(()=>goto('home'),'Accueil','house')}
+ return `<header>${brand()}${pill('flag',modeNames[s.mode])}</header><h1>${s.mode==='retry'?'Reprise terminée':'Séance terminée'}</h1><div class="panel banner">${sprite(4,8+n%8)}<div><h2>${n-bad.length} sur ${n}</h2><p>${bad.length?'Reviens sur les erreurs sans aide.':'Bravo ! Teste à nouveau ta mémoire un autre jour.'}</p></div></div>${bad.length?cta(()=>start(bad,'retry'),'Revoir mes erreurs ('+bad.length+')','rotate-ccw'):''}${undoBtn()}${b(()=>goto('home'),'Accueil','house')}
  <h2>Correction</h2>${s.history.map(h=>{let c=get(h.card);if(!c)return '';return `<details class="panel inspect"><summary><small>${h.ok?'✓ Réussie':'× À revoir'} · ${h.type==='recall'?'Autoévaluation':'QCM'}</small>${e(c.prompt)}</summary><div class="block">${c.type==='recall'?'<p class="copy">'+e(c.answer)+'</p>'+extra(c):feedback(c,h.sel,s.orders[c.id])}${s.mode==='plan'&&due(c)?'<small>Prochaine révision · '+human(due(c))+'</small>':''}</div></details>`}).join('')}`
 }
 
@@ -204,43 +247,187 @@ function fox(c){
   const card=get(s.queue[n])||c, pool=scenes[content(card)]||[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15]
   let seed=0
   for(const ch of s.id+card.id)seed=(seed*31+ch.charCodeAt(0))>>>0
+  let sheet=(seed>>>8)%4
+
   let k=seed%pool.length
-  prev=pool[k]===prev?pool[(k+1)%pool.length]:pool[k]
+  const pick=sheet?sheet*16+seed%16:pool[k]
+  prev=pick===prev?(sheet?sheet*16+(seed+1)%16:pool[(k+1)%pool.length]):pick
  }
+ if(prev>=16)return sprite(Math.floor(prev/16),prev%16,'fox'+(c.prompt.length>105?' mini':''))
  return `<span aria-hidden="true" class="fox${c.prompt.length>105?' mini':''}" style="background-position:${prev%4*100/3}% ${Math.floor(prev/4)*100/3}%"></span>`
 }
 
 function selected(){let rows=items().filter(c=>S.off.includes(c.id)===(filter==='off')&&matches(c,filter)&&(!contentFilter||content(c)===contentFilter)&&(!exercise||exercise===c.type)&&(!topic||c.groupIds.includes(topic))&&norm([c.prompt,c.answer,c.tags,c.explanation,c.tip,group(c),...(c.options||[]).map(o=>o.text)].join(' ')).includes(norm(query)))
  return ordering==='content'?rows.sort((a,b)=>labelFor(content(a)).localeCompare(labelFor(content(b)),'fr')):rows
 }
-function library(){return top('Mes cartes')+`<div class="pair">${cta(()=>editor(),'Créer','plus')}${b(()=>goto('io'),'Importer','file-up','cta alt')}</div>
- ${field('Rechercher','search',query,'search','placeholder="Un mot, un sigle, une étiquette…"')}
+function filters(){
+ dialog('Filtrer mes cartes',()=>`
  ${select('Groupe','group',[['','Tous les groupes'],...pairGroups()],topic)}
  ${select('Type de contenu','contentFilter',[['','Tous les contenus'],...categoryRows],contentFilter)}
- <div class="split">${select('Exercice','exercise',[['','Tous'],...types],exercise)}${select('Trier par','ordering',[['','Ordre initial'],['content','Contenu A–Z']],ordering)}</div>
- <div class="chips">${['all','fav','weak','due','new','solid','off'].map(f=>choice(()=>{filter=f;showN=24;render()},f===filter,names[f])).join('')}</div>
- <div class="row">${b(groupEditor,'Groupes','layers')}${b(()=>goto('io'),'Import / export','download')}</div><div id="list" class="block">${list()}</div>`}
+ ${select('Exercice','exercise',[['','Tous'],...types],exercise)}
+ ${select('Trier par','ordering',[['','Ordre initial'],['content','Contenu A–Z']],ordering)}
+ ${select('Suivi','tracking',['all','fav','weak','due','new','solid','off'].map(k=>[k,names[k]]),filter)}
+ ${cta(()=>{showN=24;render(true)},'Afficher · '+selected().length+' cartes','check')}
+ ${b(()=>{query='';goList()},'Tout effacer','rotate-ccw')}`)
+}
+import originals from './fiches.json'
+let reading='',leaf=0,term='',scope='',favOnly=false,immersive=false,listView=false,attachmentURL='',localTerm='',onlyPins=false
+const catalog=()=>[...S.shelf.docs,...originals],docBy=id=>catalog().find(d=>d.id===id)
+const metadata=id=>S.shelf.meta[id]||{}
+function writeShelf(files=[]){S.shelf={...S.shelf};store(files)}
+function updateMeta(id,data){S.shelf.meta[id]={...metadata(id),...data};writeShelf()}
+function stage(id){return docBy(id)?.pages||sections(docBy(id)?.body||'')}
+function sections(text){
+ return String(text).split(/^# +/m).filter(s=>s.trim()).map((part,i)=>{
+ let [first,...rest]=part.trim().split('\n')
+ return {title:rest.length?first:'Lecture',blocks:(rest.length?rest:[first]).filter(t=>t.trim()).map(t=>t.startsWith('## ')?[t.slice(3),'']:['',t]),links:[]}
+ }).concat(text.replace(/[# ]/g,"").trim()?[]:[{title:'Document',blocks:[],links:[]}])
+}
+function contains(p,q){return norm([p.title,...p.blocks.flat()].join(' ')).includes(norm(q))}
+function readDoc(id,n=metadata(id).page||0){
+ reading=id;leaf=Math.max(0,Math.min(n,stage(id).length-1));localTerm=term
+ S.shelf.last=id;updateMeta(id,{page:leaf,visited:Date.now()});goto('reader')
+}
+function goPage(n){leaf=n;updateMeta(reading,{page:n});render(true)}
+function toggleStar(id){updateMeta(id,{star:!metadata(id).star});render()}
+function sprite(set,n,cls=''){return '<span aria-hidden="true" class="pic set'+set+' '+cls+'" style="background-position:'+n%4*100/3+'% '+Math.floor(n/4)*100/3+'%"></span>'}
+function cover(d){
+ const m=metadata(d.id),pages=stage(d.id)
+ let n=term?pages.findIndex((p,i)=>contains(p,term)||norm(m.notes?.[i]||'').includes(norm(term))):onlyPins?(m.pins?.[0]??-1):-1
+ return b(()=>readDoc(d.id,n<0?m.page:n),sprite(0,d.art??0)+'<strong>'+e(d.title)+'</strong><small>'+(m.star?'★ · ':'')+(n>=0?e(pages[n].title):d.file?'Document joint':pages.length+' rubrique'+(pages.length>1?'s':''))+'</small>','','cover panel')
+}
+function results(){
+ const docs=catalog().filter(d=>(!scope||d.folder===scope)&&(!favOnly||metadata(d.id).star)&&(!onlyPins||metadata(d.id).pins?.length)&&(!term||norm(d.title).includes(norm(term))||stage(d.id).some(p=>contains(p,term))||Object.values(metadata(d.id).notes||{}).some(v=>norm(v).includes(norm(term)))))
+ return '<div class="row"><h3>'+docs.length+' fiche'+(docs.length===1?'':'s')+'</h3>'+round(()=>{listView=!listView;render()},listView?'layout-grid':'list-checks',listView?'Mosaïque':'Liste')+'</div><div class="books '+(listView?'linear':'')+'">'+docs.map(cover).join('')+'</div>'+(docs.length?'':sprite(6,8)+'<p>Aucun résultat. Essaie un autre terme ou retire un filtre.</p>')
+}
+function historyShelf(){
+ const recent=catalog().filter(d=>metadata(d.id).visited).sort((a,b)=>metadata(b.id).visited-metadata(a.id).visited)
+ dialog('Lectures récentes',()=>recent.map(d=>b(()=>readDoc(d.id),e(d.title),'book-open','statrow')).join('')||'Ouvre une première fiche pour la retrouver ici.')
+}
+function shelf(){
+ const last=docBy(S.shelf.last),m=metadata(S.shelf.last),stars=catalog().filter(d=>metadata(d.id).star)
+ return top('Mes fiches')+
+ '<div class="row find"><input aria-label="Rechercher dans les fiches" id="bookSearch" type="search" placeholder="Titre, sigle, passage…" value="'+e(term)+'">'+round(docMenu,'plus','Ajouter une fiche')+'</div>'+
+ '<section id="welcome" '+(term?'hidden':'')+'>'+
+ (last?b(()=>readDoc(last.id),sprite(0,last.art||0)+'<div><small>Reprendre · '+(m.page+1)+' / '+stage(last.id).length+'</small><strong>'+e(last.title)+'</strong>'+bar(m.page+1,stage(last.id).length)+'</div>','','panel resume'):'<div class="panel resume">'+sprite(6,0)+'<div><h2>La bibliothèque</h2><p>16 politiques sociales et tes propres documents.</p></div></div>')+
+ (stars.length?'<h3>Mes favoris</h3><div class="shortcuts stars">'+stars.map(cover).join('')+'</div>':'')+'</section>'+
+ select('Dossier','folder',[['','Tous mes dossiers'],...uniq(catalog().map(d=>d.folder)).map(v=>[v,v])],scope)+
+ '<div class="chips">'+choice(()=>{favOnly=!favOnly;render()},favOnly,'Favoris','star')+choice(()=>{onlyPins=!onlyPins;render()},onlyPins,'Marque-pages','bookmark')+b(historyShelf,'Historique','clock-3','chip')+b(docMenu,'Ajouter','plus','chip')+'</div><div class="block" id="books">'+results()+'</div>'
+}
+document.addEventListener('input',ev=>{if(ev.target.id==='bookSearch'){term=ev.target.value.trim();$('#welcome').hidden=!!term;$('#books').innerHTML=results()}})
+document.addEventListener('change',ev=>{if(ev.target.id==='folder'){scope=val('folder');render()}})
+function docMenu(){
+ dialog('Ajouter une fiche',()=>cta(()=>editDoc(),'Écrire une fiche','pencil')+'<label>Importer un document<input id="attachment" type="file" accept=".pdf,.png,.jpeg,.jpg,.md,.txt,.json"></label><small>Le fichier reste sur cet appareil. Pour les images et PDF, ajoute un résumé pour la recherche.</small><p id="fileError" role="alert"></p>')
+ $('#attachment').onchange=async ev=>{
+ const f=ev.target.files[0];if(!f)return
+ try{
+ let d={title:f.name.replace(/\.[^.]+$/,''),body:'',folder:'Mes documents'}
+ if(/\.(md|txt)$/i.test(f.name)){d.body=await f.text();editDoc(d)}
+ else if(/\.json$/i.test(f.name)){let j=JSON.parse(await f.text());need(str(j.title)&&str(j.body),'Le JSON de fiche doit contenir title et body.');editDoc({...d,title:j.title,body:j.body,folder:str(j.folder)?j.folder:d.folder})}
+ else{need(['application/pdf','image/png','image/jpeg'].includes(f.type),'Format non pris en charge.');editDoc(d,f)}
+ }catch(err){$('#fileError').textContent=err.message}
+ }
+}
+function editDoc(d={},file=null){
+ dialog(d.id?'Modifier ma fiche':'Ma nouvelle fiche',()=>field('Titre','docTitle',d.title)+field('Dossier','docFolder',d.folder||'Mes documents')+select('Couverture','docArt',originals.map((o,i)=>[i,o.title]),d.art||0)+
+ field('Contenu ou résumé','docBody',d.body||'','area','rows="10"')+'<small>Une ligne par paragraphe. Commence une rubrique par # et un sous-titre par ##. Utilise ! pour un encadré, | pour un tableau et une URL sur sa propre ligne pour une source.</small>'+
+ '<div class="chips">'+['# Rubrique','## Titre','! À retenir','Date | Texte | Effet','https://'].map(t=>b(()=>{let a=$('#docBody');a.value+='\n'+t+' ';a.focus()},t,'plus','chip')).join('')+'</div><p id="docError" role="alert"></p>'+
+ cta(()=>{
+ if(!persist||fail||!val('docTitle')||(!val('docBody')&&!file&&!d.file)){$('#docError').textContent='Vérifie le titre, le contenu et la disponibilité du stockage.';return}
+ const row={...d,id:d.id||'perso.'+uid(),body:val('docBody'),folder:val('docFolder')||'Mes documents',title:val('docTitle'),art:+val('docArt')}
+ if(file)row.file=uid()
+ if(d.id&&d.body!==row.body&&metadata(d.id).marks?.length){if(!confirm('La modification du texte retire ses surlignages. Continuer ?'))return;S.shelf.meta[d.id].marks=[]}
+ S.shelf.docs=[row,...S.shelf.docs.filter(a=>a.id!==row.id)];scope=term='';favOnly=onlyPins=false
+ writeShelf(file?[[row.file,file]]:[]);readDoc(row.id,0)
+ },'Enregistrer la fiche','check'))
+}
+function toc(){
+ dialog('Sommaire',()=>field('Rechercher dans cette fiche','inside',localTerm,'search')+'<div class="block" id="toc"></div>')
+ const fill=()=>{$('#toc').innerHTML=stage(reading).map((p,i)=>contains(p,localTerm)||norm(metadata(reading).notes?.[i]||'').includes(norm(localTerm))?b(()=>goPage(i),e((i+1)+' · '+p.title),metadata(reading).pins?.includes(i)?'bookmark':'chevron-right','statrow'):'').join('')||'Aucune rubrique trouvée.'}
+ $('#inside').oninput=()=>{localTerm=val('inside');fill()};fill()
+}
+function markText(t){
+ if(!localTerm||localTerm.length>100)return e(t)
+ let q=norm(localTerm),s=norm(t),i=0,k,r=''
+ while((k=s.indexOf(q,i))>=0&&q){r+=e(t.slice(i,k))+'<mark>'+e(t.slice(k,k+q.length))+'</mark>';i=k+q.length}
+ return r+e(t.slice(i))
+}
+function line(t){
+ if(/^https?:\/\/\S+$/i.test(t))return '<a target="_blank" rel="noopener noreferrer" href="'+e(t)+'">'+e(t)+'</a>'
+ if(t.includes('|'))return '<span class="cells">'+t.split('|').map(v=>'<span>'+markText(v)+'</span>').join('')+'</span>'
+ return markText(t)
+}
+function reader(){
+ const d=docBy(reading),m=metadata(reading),pages=stage(reading),p=pages[leaf],pins=m.pins||[],gloss=p.title.includes('mots à maîtriser')
+ return '<header>'+round(()=>{immersive=false;jump('shelf')},'arrow-left','Retour aux fiches')+b(toc,(leaf+1)+' / '+pages.length,'list-checks','chip')+round(()=>toggleStar(reading),'star',m.star?'Retirer des favoris':'Favori',m.star?'on':'')+round(()=>{updateMeta(reading,{pins:toggled(pins,leaf)});render()},'bookmark','Marque-page',pins.includes(leaf)?'on':'')+round(readerMenu,'settings-2','Options de lecture')+'</header>'+
+ bar(leaf+1,pages.length)+(!immersive?'<div class="resume">'+sprite(0,d.art??0)+'<div><small>'+(p.title===d.title?'Fiche · '+e(d.folder):e(d.title))+'</small><h2>'+e(p.title)+'</h2></div></div><div class="chips">'+b(toc,'Sommaire','list-checks','chip')+b(note,'Note','pencil','chip')+(!d.id.startsWith('dees')&&!d.file?'':b(()=>original(d),'Original','book-open','chip'))+'</div><small>Utilise le crayon de chaque passage pour le surligner.</small>':'<h2>'+e(p.title)+'</h2>')+
+ (d.file?'<div id="attached"></div>':'')+(m.notes?.[leaf]?'<div class="note copy">'+e(m.notes[leaf])+'</div>':'')+
+ '<section style="font-size:'+S.shelf.size+'px" class="prose '+(p.title.includes('Chronologie')?'timeline':'')+'">'+p.blocks.map(([h,t],i)=>{
+ const key=leaf+'-'+i,on=m.marks?.includes(key)
+ let text=gloss&&h&&t?'<details><summary>'+markText(h)+'</summary>'+line(t)+'</details>':(h?'<h3>'+markText(h)+'</h3>':'')+line(t)
+ return '<article class="'+(on||t.startsWith('!')?'marked':'')+'">'+(!immersive?round(()=>{updateMeta(reading,{marks:toggled(m.marks||[],key)});render()},'pencil',on?'Retirer le surlignage':'Surligner','pen'):'')+text+'</article>'
+ }).join('')+'</section>'+
+ (p.links.length?'<details class="panel inspect"><summary>Sources · '+p.links.length+'</summary><div class="block">'+p.links.map(([l,u])=>'<a target="_blank" rel="noopener noreferrer" href="'+e(u)+'">'+e(l)+'</a>').join('')+'</div></details>':'')+
+ '<footer class="row">'+(leaf?b(()=>goPage(leaf-1),'Précédent','arrow-left','chip'):'<span></span>')+(leaf+1<pages.length?cta(()=>goPage(leaf+1),'Suite'):cta(()=>{immersive=false;jump('shelf')},'Fiches','book-open'))+'</footer>'
+}
+function note(){
+ const notes=metadata(reading).notes||{}
+ dialog('Note de lecture',()=>field('Cette rubrique','notes',notes[leaf]||'','area')+cta(()=>{updateMeta(reading,{notes:{...notes,[leaf]:val('notes')}});render()},'Enregistrer','check'))
+}
+async function original(d){
+ try{
+ let file
+ if(d.file)file=await asset(d.file)
+ else{
+ let r=await fetch('./originaux.bin');if(!r.ok)throw Error()
+ let blob=await r.blob();file=new Blob(d.parts.map(([a,b])=>blob.slice(a,b)),{type:'application/pdf'})
+ }
+ if(!file)throw Error()
+ const url=URL.createObjectURL(file),name=d.title+'.'+(file.type==='image/jpeg'?'jpg':file.type.split('/')[1]),f=new File([file],name,{type:file.type})
+ dialog('Document original',()=>'<a class="cta" target="_blank" rel="noopener" href="'+url+'#page='+(leaf+1)+'">Ouvrir en pleine page</a><a class="chip" download="'+e(name)+'" href="'+url+'">Télécharger</a><small>Le lecteur du téléphone permet de zoomer et d’imprimer.</small>'+(navigator.canShare?.({files:[f]})?b(()=>navigator.share({files:[f]}).catch(()=>{}),'Partager','external-link'):''))
+ setTimeout(()=>URL.revokeObjectURL(url),300000)
+ }catch{toast('Original indisponible. Reconnecte-toi et réessaie.')}
+}
+async function afterRead(){
+ if(attachmentURL){URL.revokeObjectURL(attachmentURL);attachmentURL=''}
+ const node=$('#attached'),d=docBy(reading);if(!node)return
+ const file=await asset(d.file);if(!node.isConnected||!file)return
+ attachmentURL=URL.createObjectURL(file)
+ node.innerHTML=file.type==='application/pdf'?'<iframe title="Document PDF" src="'+attachmentURL+'"></iframe>':'<img alt="Pièce jointe" src="'+attachmentURL+'">'
+}
+function readerMenu(){
+ const d=docBy(reading)
+ dialog('Options de lecture',()=>'<div class="row">'+[15,17,20,23].map(n=>choice(()=>{S.shelf.size=n;writeShelf();render()},S.shelf.size===n,'A · '+n)).join('')+'</div>'+
+ b(()=>{immersive=!immersive;render()},immersive?'Quitter le mode immersif':'Lecture immersive','book-open')+b(note,'Note personnelle','pencil')+
+ (d.pages||d.file?b(()=>original(d),'Ouvrir ou partager l’original','download'):'')+
+ (!d.pages?b(()=>editDoc(d),'Modifier','pencil')+b(()=>editDoc({...d,id:null,title:d.title+' · copie'}),'Dupliquer','layers')+(d.body?b(()=>download({title:d.title,folder:d.folder,body:d.body},'fiche.json'),'Exporter le texte JSON','download'):'')+
+ b(()=>{if(confirm('Supprimer cette fiche personnelle et ses annotations ?')){S.shelf.docs=S.shelf.docs.filter(x=>x.id!==reading);delete S.shelf.meta[reading];if(S.shelf.last===reading)delete S.shelf.last;scope='';writeShelf();jump('shelf')}},'Supprimer','trash-2'):''))
+}
+
+function library(){return top('Mes cartes')+`<div class="row find"><input aria-label="Recherche" id="search" type="search" value="${e(query)}" placeholder="Rechercher une carte…">${b(filters,'Filtrer','sliders-horizontal','chip')}</div>
+ <div class="chips">${[[topic,gname(topic),()=>topic=''],[contentFilter,labelFor(contentFilter),()=>contentFilter=''],[exercise,types.find(x=>x[0]===exercise)?.[1],()=>exercise=''],[ordering,'A–Z',()=>ordering=''],[filter!=='all',names[filter],()=>filter='all']].filter(v=>v[0]).map(([,label,fn])=>b(()=>{fn();showN=24;render()},e(label),'x','chip selected')).join('')}</div>
+ <div class="row">${b(groupEditor,'Groupes','layers')}${b(()=>goto('io'),'Importer','file-up','alt')}${b(()=>editor(),'Créer','plus','chip selected')}</div><div id="list" class="block">${list()}</div>`}
 function list(){
  const a=selected()
- return `<div class="row"><h2>${a.length} carte${a.length!==1?'s':''}</h2>${a.length&&filter!=='off'?b(()=>start(a,'free'),'Réviser','play'):''}</div>${a.length?b(()=>download(packOf(a),'Declic-selection.json'),'Exporter ces cartes en JSON','download'):'<p>Modifie les filtres pour élargir ta sélection.</p>'}
+ return `<div class="row"><h2>${a.length} carte${a.length!==1?'s':''}</h2>${a.length&&filter!=='off'?b(()=>start(a,'free'),'Réviser','play'):''}</div><details class="tools"><summary>Actions sur la sélection</summary>${a.length?b(()=>download(packOf(a),'Declic-selection.json'),'Exporter ces cartes en JSON','download'):'<p>Modifie les filtres pour élargir ta sélection.</p>'}
  ${a.length?b(()=>batchGroup(a),'Ajouter ces cartes à un groupe','layers'):''}
- ${a.slice(0,showN).map(c=>`<article class="panel inspect"><details><summary><small class="categoryName">${e(labelFor(content(c)))}</small><small>${e(group(c))} · ${names[state(c)]}</small>${e(c.prompt)}</summary><div class="block">${c.type==='recall'?'<p class="copy">'+e(c.answer)+'</p>'+extra(c):feedback(c,c.correctOptionIds,c.options.map(o=>o.id))}
+ </details>${!a.length?'<p>Aucune carte trouvée. Modifie les filtres.</p>':''}${a.slice(0,showN).map(c=>`<article class="panel inspect"><details><summary><small class="categoryName">${e(labelFor(content(c)))}</small><small>${e(group(c))} · ${names[state(c)]}</small>${e(c.prompt)}</summary><div class="block">${c.type==='recall'?'<p class="copy">'+e(c.answer)+'</p>'+extra(c):feedback(c,c.correctOptionIds,c.options.map(o=>o.id))}
  <small>${e((c.tags||[]).join(' · '))}${due(c)?' / '+human(due(c)):''}</small>${b(()=>editor(c,true),'Dupliquer','layers')}${b(()=>archive(c),filter==='off'?'Restaurer':'Archiver','book-open')}</div></details><div class="row">${fav(c)}${b(()=>editor(c),'Modifier','pencil')}${filter!=='off'?b(()=>start([c],'free'),'Réviser','play'):''}</div></article>`).join('')}
  ${a.length>showN?b(()=>{showN+=24;render()},'Afficher la suite','plus'):''}`
 }
 document.addEventListener('input',ev=>{let t=ev.target;if(t.id==='search'){query=t.value;showN=24;$('#list').innerHTML=list()}})
-document.addEventListener('change',ev=>{let t=ev.target;if(['group','exercise','ordering','contentFilter'].includes(t.id)){topic=val('group');exercise=val('exercise');ordering=val('ordering');contentFilter=val('contentFilter');showN=24;render()}if(t.id==='file'&&t.files[0])t.files[0].text().then(x=>preview(x)).catch(()=>problem('Fichier illisible.'))
+document.addEventListener('change',ev=>{let t=ev.target;if(['group','exercise','ordering','contentFilter','tracking'].includes(t.id)){topic=val('group');exercise=val('exercise');ordering=val('ordering');contentFilter=val('contentFilter');filter=val('tracking');showN=24;$('#modal .cta').innerHTML='Afficher · '+selected().length+' cartes'+ico('check')}if(t.id==='file'&&t.files[0])t.files[0].text().then(x=>preview(x)).catch(()=>problem('Fichier illisible.'))
 if(t.closest('#conf')){readConfig();render()}})
 function batchGroup(rows){
  dialog('Classer la sélection',()=>select('Groupe de destination','batch',pairGroups(),groups()[0]?.id)+cta(()=>{
    const id=val('batch')
    if(!id)return
    if(!confirm('Ajouter les '+rows.length+' cartes filtrées à ce groupe sans retirer les groupes actuels ?'))return
-   for(const c of rows)if(!c.groupIds.includes(id)){c.groupIds.push(id);c.revision++}
+   storedBook=null;for(const c of rows)if(!c.groupIds.includes(id)){c.groupIds.push(id);c.revision++}
    save();goList('all',id)
  },'Ajouter '+rows.length+' cartes','layers'))
 }
-function groupEditor(){dialog('Mes groupes',()=>field('Nouveau groupe','newgroup')+cta(()=>{let name=val('newgroup');if(!name)return;let id=uid();groups().push({id,name});save();goList('all',id)},'Créer','plus')+groups().map(g=>b(()=>{let n=prompt('Nom du groupe',g.name);if(n?.trim())change(()=>g.name=n.trim())},e(g.name),'pencil','statrow')).join(''))}
+function groupEditor(){dialog('Mes groupes',()=>field('Nouveau groupe','newgroup')+cta(()=>{let name=val('newgroup');if(!name)return;let id=uid();storedBook=null;groups().push({id,name});save();goList('all',id)},'Créer','plus')+groups().map(g=>b(()=>{let n=prompt('Nom du groupe',g.name);if(n?.trim())change(()=>{storedBook=null;g.name=n.trim()})},e(g.name),'pencil','statrow')).join(''))}
 function blockEdit(c){if(session()?.queue.includes(c.id)){if(!confirm('Cette carte appartient à la dernière séance. Fermer cette séance en conservant les résultats ?'))return true;S.session=null}return false}
 function archive(c){if(blockEdit(c))return;change(()=>{S.off=S.off.includes(c.id)?S.off.filter(id=>id!==c.id):[...S.off,c.id]})}
 function editor(c=null,clone=false){
@@ -293,19 +480,27 @@ function custom(){
  const o=options,a=pool(o),tags=uniq(active().flatMap(c=>c.tags)).filter(t=>!categories.includes(t)||o.tags.includes(t)).sort(),nums=arr=>arr.map(n=>[n,n||'Sans limite'])
  let chips=(k,rows)=>rows.map(([id,n])=>choice(()=>{o[k]=toggled(o[k],id);render()},o[k].includes(id),e(n))).join('')
  return top('Sur mesure')+`${S.presets.length?'<div class="chips">'+S.presets.map((p,i)=>b(()=>{options=copy(p.config);render()},e(p.name),'bookmark','chip')+b(()=>{if(confirm('Supprimer ce raccourci ?'))change(()=>S.presets.splice(i,1))},'','x','tiny','aria-label="Supprimer"')).join('')+'</div>':''}
+ <div class="shortcuts">${[['timer','Express',{size:5}],['rotate-ccw','Erreurs',{status:'weak',mode:'free'}],['flag','Dates',{contents:['Dates']}],['book-open','Lois',{contents:['Lois et repères','Textes transversaux']}],['layers','Acteurs',{contents:['Acteurs']}],['brain','Sigles',{contents:['Sigles']}],['sparkles','Inédites',{status:'new'}],['leaf','Libre',{mode:'free'}],['target','Examen',{mode:'exam',size:20}]].map(([icon,n,v])=>b(()=>{options={groups:[],tags:[],kind:'any',status:'any',size:10,minutes:0,shuffle:true,mode:'plan',maxNew:10,allTags:false,...v};render()},n,icon,'chip')).join('')}</div>
  <div id="conf" class="block">
- ${select('Mode','mode',Object.entries(modeNames).slice(0,3),o.mode)}
- <small>${o.mode==='plan'?'Adapte les prochaines échéances. Les cartes dues passent en premier.':o.mode==='exam'?'Correction des QCM au bilan. Les questions ouvertes restent autoévaluées. Calendrier inchangé.':'Entraînement sans modification du calendrier.'}</small>
+ <h3>1 · Quoi réviser ?</h3>
  <details class="panel inspect"><summary>Groupes · ${o.groups.length||'Tous'}</summary><div class="chips">${chips('groups',pairGroups())}</div></details>
  ${contentMenu(o)}
- <details class="panel inspect"><summary>Étiquettes · ${o.tags.length===1?e(o.tags[0]):o.tags.length||'Toutes'}</summary><div class="chips">${chips('tags',tags.map(t=>[t,t]))}${choice(()=>{o.allTags=!o.allTags;render()},o.allTags,'Exiger toutes les étiquettes','check-check')}</div></details>
  ${select('État des cartes','status',Object.entries(names).filter(([x])=>!['off','all'].includes(x)),o.status)}
+<h3>2 · Comment ?</h3>
+ ${select('Mode','mode',Object.entries(modeNames).slice(0,3),o.mode)}
+ <small>${o.mode==='plan'?'Adapte les prochaines échéances. Les cartes dues passent en premier.':o.mode==='exam'?'Correction des QCM au bilan. Les questions ouvertes restent autoévaluées. Calendrier inchangé.':'Entraînement sans modification du calendrier.'}</small>
  ${select('Exercice','kind',[['any','Tous'],['recall','Rappel libre'],['quiz','QCM']],o.kind)}
+<h3>3 · Combien de temps ?</h3>
  <div class="split">${select('Cartes max.','size',nums([3,5,10,15,20,30,50,100,0]),o.size)}${select('Durée cible (min)','minutes',nums([0,5,10,15,20,30,45,60]),o.minutes)}</div>
+<details id="expert" class="panel inspect"><summary>Options avancées</summary>
+ <details class="panel inspect"><summary>Étiquettes · ${o.tags.length===1?e(o.tags[0]):o.tags.length||'Toutes'}</summary><div class="chips">${chips('tags',tags.map(t=>[t,t]))}${choice(()=>{o.allTags=!o.allTags;render()},o.allTags,'Exiger toutes les étiquettes','check-check')}</div></details>
  ${o.mode==='plan'?select('Nouveautés max.','maxNew',[0,3,5,10,20,50,10000].map(n=>[n,n===10000?'Sans limite':n]),o.maxNew):'<input id="maxNew" type="hidden" value="10">'}
+</details>
  </div><div class="row">${choice(()=>{o.shuffle=!o.shuffle;render()},o.shuffle,'Mélanger','repeat-2')}${b(()=>{let name=prompt('Nom de cette sélection');if(name?.trim())change(()=>S.presets.push({name:name.trim(),config:copy(o)}))},'Mémoriser','bookmark')}</div>
+<div class="launch">
  <small>${a.length?'Environ '+Math.ceil(a.length*.6)+' min · '+a.filter(ready).length+' à échéance':'Aucune carte. Élargis les filtres ou augmente le plafond des nouveautés.'}</small>
  ${cta(()=>start(a,o.mode,o.minutes),'Commencer · '+a.length+' cartes','play',!a.length)}
+</div>
  ${b(()=>{options={groups:[],tags:[],kind:'any',status:'any',size:10,minutes:0,shuffle:true,mode:'plan',maxNew:10,allTags:false};render()},'Effacer les filtres','rotate-ccw')}`
 }
 
@@ -334,9 +529,23 @@ function validate(z){
  })
  return z
 }
+function validateShelf(x){
+ need(x&&Array.isArray(x.docs)&&x.meta&&typeof x.meta==='object'&&Number.isFinite(x.size),'Bibliothèque illisible')
+ const ids=new Set()
+ for(const m of Object.values(x.meta)){
+ need(m&&Number.isInteger(m.page??0)&&(!m.marks||Array.isArray(m.marks))&&(!m.pins||Array.isArray(m.pins))&&(!m.notes||Object.values(m.notes).every(n=>typeof n==='string')),'Annotations invalides')
+ }
+ for(const d of x.docs){
+ need(!d.pages&&str(d.folder)&&(!d.art||Number.isInteger(d.art)),'Fiche personnelle invalide')
+ need(validID(d.id)&&!d.id.startsWith('dees')&&!ids.has(d.id)&&str(d.title)&&typeof d.body==='string'&&(!d.file||validID(d.file)),'Fiche invalide')
+ ids.add(d.id)
+ }
+}
 function validateStore(x){
  need(x?.version===1&&Array.isArray(x.events)&&Array.isArray(x.presets)&&Array.isArray(x.fav)&&Array.isArray(x.off)&&x.marks&&x.prefs&&[3,5,10,15,20,30,50].includes(x.prefs.goal),'Sauvegarde incomplète')
  validate(x.book)
+ x.shelf??={docs:[],meta:{},size:17}
+ validateShelf(x.shelf)
  let a=new Map(x.book.cards.map(c=>[c.id,c]))
  for(let m of Object.values(x.marks))need(m&&Array.isArray(m.days)&&Number.isFinite(Date.parse(m.fs?.due))&&Number.isFinite(Date.parse(m.fs?.last_review))&&Number.isFinite(m.fs.stability),'Calendrier illisible')
  for(let p of x.presets)need((p.config?.contents==null||Array.isArray(p.config.contents)&&p.config.contents.every(t=>categories.includes(t)))&&str(p.name)&&Array.isArray(p.config?.groups)&&Array.isArray(p.config.tags)&&Number.isFinite(p.config.size)&&['plan','exam','free'].includes(p.config.mode),'Sélection illisible')
@@ -354,13 +563,18 @@ function preview(raw){
  try{
  const x=JSON.parse(raw)
  if(x.format==='declic-backup'){
- need(x.version===1,'Version de sauvegarde non prise en charge');validateStore(x.state)
- dialog('Restaurer',()=>`<p>${x.state.book.cards.length} cartes · ${x.state.events.length} réponses. Cette opération remplace la bibliothèque et la progression actuelles.</p>${b(backup,'Sauvegarder avant','download')}${cta(()=>{if(!confirm('Remplacer les données locales ?'))return;undoImport=copy(S);let rev=S.rev;S=x.state;S.rev=rev;upgradeCatalog(S,base);reindex();goto('home');toast('Sauvegarde restaurée')},'Restaurer ces données')}`);return}
+ need(x.version===1,'Version de sauvegarde non prise en charge');if(x.state&&!x.state.shelf)x.state.shelf=copy(S.shelf);validateStore(x.state)
+ const files=x.state.shelf.docs.filter(d=>d.file).map(d=>{
+ if(!x.files&&S.shelf.docs.some(a=>a.file===d.file))return null;const v=x.files?.[d.file];need(typeof v==='string'&&/^data:(application\/pdf|image\/(jpeg|png));base64,/.test(v),'Pièce jointe manquante ou invalide')
+ const blob=new Blob([Uint8Array.from(atob(v.split(',')[1]),c=>c.charCodeAt(0))],{type:v.slice(5,v.indexOf(';'))})
+ const id=uid();d.file=id;return [id,blob]}).filter(Boolean)
+
+ dialog('Restaurer',()=>`<p>${x.state.book.cards.length} cartes · ${x.state.events.length} réponses · ${x.state.shelf.docs.length} fiches personnelles. Cette opération remplace les cartes, la progression, les fiches et les notes locales.</p>${b(backup,'Sauvegarder avant','download')}${cta(()=>{if(!confirm('Remplacer les données locales ?'))return;undoImport=copy(S);let rev=S.rev;S=x.state;S.rev=rev;upgradeCatalog(S,base);store(files);reindex();goto('home');toast('Sauvegarde restaurée')},'Restaurer ces données')}`);return}
  validate(x)
  let fresh=[],update=[],conflict=[],same=0,groups0=groups(),sources=S.book.sources
  for(let g of x.groups){let old=groups0.find(v=>v.id===g.id);need(!old||norm(g.name)===norm(old.name),'Un autre groupe porte déjà l’identifiant '+g.id+'. Renomme cet identifiant et ses références.')}
  for(let r of x.sources){let old=sources.find(v=>v.id===r.id);need(!old||r.url===old.url,'Conflit de source '+r.id+'. Choisis un identifiant différent.')}
- function stable(x){return !x||typeof x!=='object'?x:Array.isArray(x)?x.map(stable):Object.fromEntries(Object.keys(x).sort().map(k=>[k,stable(x[k])]))} 
+ function stable(x){return !x||typeof x!=='object'?x:Array.isArray(x)?x.map(stable):Object.fromEntries(Object.keys(x).sort().map(k=>[k,stable(x[k])]))}
  for(let c of x.cards){let old=get(c.id)
  if(!old)fresh.push(c);else if(JSON.stringify(stable(old))===JSON.stringify(stable(c)))same++;else if(c.revision>old.revision)update.push(c);else conflict.push(c)}
  function apply(keep,asCopy){
@@ -372,7 +586,7 @@ function preview(raw){
  sources.push(...x.sources.filter(r=>!sources.some(t=>t.id===r.id)))
  for(let c of update){items()[items().findIndex(d=>d.id===c.id)]=c;if(!keep)delete S.marks[c.id]}
  if(asCopy)for(let c of conflict)fresh.push({...c,id:uid()})
- S.book.cards=[...fresh,...items()];reindex();goto('io');toast('Import terminé · '+(fresh.length+update.length)+' cartes ajoutées ou modifiées')
+ storedBook=null;S.book.cards=[...fresh,...items()];reindex();goto('io');toast('Import terminé · '+(fresh.length+update.length)+' cartes ajoutées ou modifiées')
  }
  dialog('Aperçu de l’import',()=>`<p>${e(x.title||'Paquet de cartes')}</p><p>${fresh.length} nouvelles · ${update.length} mises à jour · ${same} identiques · ${conflict.length} conflits</p>
  ${x.cards.slice(0,3).map(c=>'<small>'+e(c.prompt)+'</small>').join('')}
@@ -382,10 +596,42 @@ function preview(raw){
  }catch(x){problem(x.message)}
 }
 function settings(){return top('Mes réglages','arrow-left',()=>goto('home'))+`<div class="panel inspect block">${select('Objectif quotidien et taille de séance','goal',[3,5,10,15,20,30,50].map(n=>[n,n+' cartes']),S.prefs.goal)}
- ${field('Date d’examen','exam',S.prefs.exam,'date')}<label class="inline"><input type="checkbox" id="dark" ${S.prefs.dark?'checked':''}>Clairière de nuit</label><label class="inline"><input type="checkbox" id="motion" ${S.prefs.motion?'checked':''}>Animation de retournement</label>
- ${cta(()=>{S.prefs={goal:+val('goal'),dark:$('#dark').checked,motion:$('#motion').checked,exam:val('exam')};goto('home')},'Enregistrer','check')}</div>
- ${b(()=>goto('io'),'Importer et sauvegarder','download','cta alt')}<small>Déclic · Clairière 1.0 · Données locales. Exporte régulièrement ta sauvegarde. Les cartes DEES reprennent les fiches du 23 décembre 2026. Vérifie les évolutions du droit avant un devoir ou une intervention.</small>
- <p id="offline" class="note">${location.protocol==='file:'?'Fichier autonome. Utilise la version hébergée pour installer Déclic.':offline}</p>`}
+ ${field('Date d’examen','exam',S.prefs.exam,'date')}<label class="inline"><input type="checkbox" id="dark" ${S.prefs.dark?'checked':''}>Clairière de nuit</label><label class="inline"><input type="checkbox" id="motion" ${S.prefs.motion?'checked':''}>Animations</label><label class="inline"><input id="sound" type="checkbox" ${S.prefs.sound?'checked':''}>Sons doux</label><label class="inline"><input id="buzz" type="checkbox" ${S.prefs.buzz?'checked':''}>Vibrations si disponibles</label>
+ ${cta(()=>{S.prefs={sound:$('#sound').checked,buzz:$('#buzz').checked,goal:+val('goal'),dark:$('#dark').checked,motion:$('#motion').checked,exam:val('exam')};goto('home')},'Enregistrer','check')}</div>
+ ${b(()=>goto('io'),'Importer et sauvegarder','download','cta alt')}<small>Déclic · Clairière 2.0 · Données locales. Exporte régulièrement ta sauvegarde. Les cartes DEES reprennent les fiches du 23 décembre 2026. Vérifie les évolutions du droit avant un devoir ou une intervention.</small>
+ ${b(storageInfo,'Stockage et mises à jour','layers')}<p id="offline" class="note">${location.protocol==='file:'?'Fichier autonome. Utilise la version hébergée pour installer Déclic.':offline}</p>`}
+function grove(){
+ const rows=originals.map(d=>({...d,cards:active().filter(c=>c.groupIds.includes(d.id))}))
+ const levels=['Graine','Germination','Premières feuilles','Pousse','Jeune plant','Arbuste','Arbre','Floraison']
+ function progress(cs){
+  const recalls=cs.filter(c=>c.type==='recall'),solid=recalls.filter(c=>state(c)==='solid').length
+  const started=cs.some(c=>S.marks[c.id])
+  let step=!started?0:!solid?1:Math.min(7,2+Math.floor(6*solid/(recalls.length||1)))
+  return {step,solid,total:recalls.length}
+ }
+ function drill(g,t){
+  options={groups:[g],contents:[t],tags:[],kind:'any',status:'any',size:10,minutes:0,shuffle:true,mode:'plan',maxNew:10,allTags:false};goto('custom')
+ }
+ const selected=rows.filter(d=>!statGroup||statGroup===d.id)
+ if(!selected.length)return ''
+ return '<section class="panel inspect grove"><h2>Ma clairière</h2><p>Choisis un arbre pour cibler un thème. Une première révision fait germer la graine. Les rappels acquis dans la durée font grandir l’arbre.</p><div class="trees">'+rows.map((d,i)=>{
+ let {step,solid,total}=progress(d.cards)
+ return b(()=>{statGroup=statGroup===d.id?'':d.id;render()},sprite(4,step)+'<strong>'+String(i+1).padStart(2,'0')+'</strong><span>'+['Étrangers','Logement','Enfance','Justice','Majeurs','Insertion','Santé','Ville','Budget','Addictions','Inclusion','Handicap','Psychiatrie','Autonomie','Violences','Famille'][i]+'</span><small>'+solid+'/'+total+'</small>','',statGroup===d.id?'chosen':'','aria-label="'+e(d.title+' · '+levels[step]+' · '+solid+' acquis sur '+total)+'"')
+ }).join('')+'</div><small>Rappels acquis / rappels possibles. Les QCM sont suivis séparément.</small></section>'+
+ '<details class="panel inspect matrix" '+(statGroup?'open':'')+'><summary>Maîtrise par thème et contenu</summary><p>Choisis une case pour préparer une séance. Chaque case indique les rappels acquis sur le total. Pour un contenu uniquement en QCM, le score indique les bonnes dernières réponses.</p><div class="tableScroll"><table><thead><tr><th>Thème</th>'+categories.slice(0,-1).map(t=>'<th>'+labelFor(t)+'</th>').join('')+'</tr></thead><tbody>'+selected.map(d=>'<tr><th>'+e(d.title)+'</th>'+categories.slice(0,-1).map(t=>{
+ const cs=d.cards.filter(c=>content(c)===t)
+ if(!cs.length)return '<td>—</td>'
+ let {total,solid}=progress(cs),text=total?solid+'/'+total:'QCM '+cs.filter(c=>S.marks[c.id]?.ok).length+'/'+cs.length
+ return '<td>'+b(()=>drill(d.id,t),text,'',cs.some(c=>state(c)==='weak')?'fragile':solid?'learned':'','aria-label="'+e(d.title+' · '+labelFor(t)+' · '+text)+'"')+'</td>'
+ }).join('')+'</tr>').join('')+'</tbody></table></div><small>Les cases orange signalent au moins une erreur à reprendre.</small></details>'
+}
+function storageInfo(){
+ const count=S.shelf.docs.length
+ dialog('Stockage local',()=>'<p>'+count+' fiches personnelles · '+items().length+' cartes</p><p id="usage">Estimation en cours…</p><small>Les fichiers restent dans ce navigateur. Fais une sauvegarde avant de changer d’appareil ou de vider les données.</small>'+cta(backup,'Sauvegarde complète','download')+b(()=>{navigator.serviceWorker?.getRegistration().then(r=>r?.update()).then(()=>toast('Vérification lancée. Rouvre Déclic après le téléchargement.')).catch(()=>toast('Connexion requise.'))},'Vérifier les mises à jour','rotate-cw'))
+ navigator.storage?.estimate?.().then(m=>{if($('#usage'))$('#usage').textContent=(m.usage/1048576).toFixed(1)+' Mo utilisés par ce site, cache compris.'}).catch(()=>{})
+ if(!navigator.storage?.estimate)$('#usage').textContent='Estimation indisponible.'
+}
+
 function stats(){
  let a=active().filter(c=>!statGroup||c.groupIds.includes(statGroup)),ids=new Set(a.map(c=>c.id)),nb=k=>a.filter(c=>matches(c,k)).length
  let log=S.events.filter(x=>ids.has(x.card)&&(!period||x.t>=stamp()-period*86400000)),ev=log.filter(x=>x.mode==='plan'),re=log.filter(x=>x.mode==='retry'),done=a.length-nb('new'),days=uniq(ev.map(x=>x.day)).length
@@ -397,7 +643,7 @@ function stats(){
  ${nb('weak')?cta(()=>start(a.filter(c=>state(c)==='weak'),'retry'),'Revoir mes difficultés ('+nb('weak')+')','rotate-ccw'):''}
  <div class="panel inspect">${['weak','work','solid','quiz','new','due'].map(k=>b(()=>goList(k,statGroup),`<span>${names[k]}</span><b>${nb(k)}</b>${ico('chevron-right')}`,'','statrow')).join('')}</div>
  <small>Un rappel est acquis après deux réussites autonomes à des dates distinctes après la découverte, dont une à au moins sept jours, sans erreur intermédiaire. Les QCM restent séparés.</small>
- <h2>Mes résultats</h2><div class="chips">${[7,30,0].map(n=>choice(()=>{period=n;render()},period===n,n?n+' jours':'Tout')).join('')}</div>
+ ${grove()}<h2>Mes résultats</h2><div class="chips">${[7,30,0].map(n=>choice(()=>{period=n;render()},period===n,n?n+' jours':'Tout')).join('')}</div>
  <div class="panel inspect block">${rate('Rappel libre',ev.filter(v=>v.type==='recall'))}${rate('QCM',ev.filter(v=>v.type!=='recall'))}${rate('Rappel après 24 h',ev.filter(v=>v.type==='recall'&&v.prior&&v.t-v.prior>=86400000))}${rate('Reprises',re)}${rate('Examens blancs',log.filter(v=>v.mode==='exam'))}${rate('Séances libres',log.filter(v=>v.mode==='free'))}<small>Réussites / essais · ${days} jours en révision espacée · ${ev.filter(x=>x.aid).length} indices · ${Math.round(log.reduce((t,v)=>t+v.ms,0)/60000)} min estimées</small></div>
  <h2>La semaine à venir</h2><div class="panel inspect week">${Array.from({length:7},(_,i)=>{let t=new Date();t.setDate(t.getDate()+i);let n=a.filter(c=>due(c)&&(i?day(due(c))===day(t):day(due(c))<=day(t))).length;return `<div><b>${n}</b><i style="height:${Math.min(58,3+n*5)}px"></i><small>${t.toLocaleDateString('fr-FR',{weekday:'short'})}</small></div>`}).join('')}</div>
  ${d>=0?'<p class="note">'+(d?'J − '+d+' · Prévoir environ '+Math.ceil(nb('new')/d)+' nouvelles cartes par jour pour découvrir le reste, en plus des révisions.':'Examen aujourd’hui · privilégie une reprise courte.')+'</p>':''}
@@ -406,12 +652,12 @@ function stats(){
 document.addEventListener('change',ev=>{if(ev.target.id==='statGroup'){statGroup=val('statGroup');render()}})
 let offline='Le cache hors ligne nécessite une adresse HTTPS ou localhost.'
 async function init(){
- try{let x=await openDB();if(x){validateStore(x);S=x}
+ let migrate=false;try{let x=await openDB();migrate=!!x&&!x.shelf;if(x){validateStore(x);S=x}
  try{
  const u=JSON.parse(localStorage.getItem('clairiere:pending'))
  if(u&&u.parent===S.rev&&u.rev===S.rev+1){const next={...S,session:u.session,events:u.events,marks:u.marks,fav:u.fav,page:u.page};validateStore(next);S=next;store()}
  }catch{}}catch{persist=false}
- if(persist&&upgradeCatalog(S,base))store()
+ if(persist&&(upgradeCatalog(S,base)||migrate))store()
  reindex();page=S.page==='review'&&session()&&!session().end?'review':S.page==='end'&&session()?.end?'end':'home'
  render()
  if('serviceWorker' in navigator&&location.protocol!=='file:'){

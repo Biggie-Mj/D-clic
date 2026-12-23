@@ -60,3 +60,17 @@ const updated=structuredClone(legacy)
 assert.equal(upgradeCatalog(legacy,book),false)
 assert.deepEqual(updated,legacy)
 console.log('Migration de la bibliothèque et conservation des personnalisations OK')
+const library=require('./fiches.json')
+const pdf=require('node:fs').readFileSync('docs/originaux.bin')
+assert.deepEqual(library.map(d=>d.id),groups)
+assert.equal(library.flatMap(d=>d.pages).length,142)
+for (const d of library){
+ const doc=Buffer.concat(d.parts.map(([a,b])=>pdf.subarray(a,b)))
+ assert(doc.subarray(0,5).toString()==='%PDF-')
+ assert(doc.subarray(-30).toString().includes('%%EOF'))
+ for(const p of d.pages){
+  assert(p.title&&p.blocks.length&&p.links.length)
+  assert(p.links.every(([label,url])=>label&&/^https?:/.test(url)))
+ }
+}
+console.log('16 fiches, 142 pages et références OK')

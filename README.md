@@ -4,6 +4,16 @@ Application de révision francophone pour téléphone, sans compte. Cette éditi
 
 [Ouvrir Déclic](https://biggie-mj.github.io/D-clic/) · [Bibliothèque complète au format JSON](DEES.json)
 
+## Version 2.0 · Lecture indépendante
+
+« Fiches » propose 16 cours en lecture mobile. Recherche dans les titres, le texte et les notes, menu des rubriques, favoris, historique et reprise à la dernière rubrique. Le crayon surligne un passage entier. Les notes et marque-pages sont associés au numéro de rubrique. En cas de réorganisation du texte personnel, vérifier leur emplacement. Le mode immersif et la taille du texte se règlent depuis le lecteur.
+
+« Original » reconstitue la fiche PDF à partir de docs/originaux.bin. Les 16 PDF partagent les mêmes ressources graphiques. Les pages et liens ont été comparés avec le recueil de 142 pages. Le zoom, l’impression et le partage dépendent du lecteur de l’appareil. Les liens externes nécessitent un accès réseau. En mode autonome, utiliser le site complet hébergé avec ses images et son fichier binaire pour profiter des originaux.
+
+« Ajouter » permet de rédiger une fiche ou d’importer PDF, PNG, JPEG, texte, Markdown simple ou JSON avec title, body et un dossier facultatif folder. Les pièces jointes restent locales et sont consultables dans leur format original. Ajouter un résumé pour la recherche. Le texte utilise un sous-ensemble de Markdown avec des rubriques commençant par # et des intertitres par ##. Les originaux intégrés sont en lecture seule.
+
+La sauvegarde complète inclut les pièces jointes personnelles. Conserver ce fichier en lieu sûr. Les sauvegardes de la version précédente restent importables. Le premier démarrage sépare les cartes, les documents et la progression dans IndexedDB et conserve l’ancien instantané sous before2. La version 1 ne sait pas lire la nouvelle structure. Avant tout retour à la version 1, exporter les données et utiliser un profil isolé avec une sauvegarde de la version 1. Ne pas écraser le profil de la version 2.
+
 ## Compléments de décembre 2026
 
 Les 844 ajouts couvrent les 16 politiques sociales. Ils comprennent 228 repères chronologiques, 64 QCM de dates, des mises en situation, les structures et partenaires locaux, les sigles, le positionnement de l’éducateur et les critères d’évaluation. Les références aux pages correspondent au recueil DEES de 142 pages. Une référence à une fiche est un renvoi pédagogique. Les liens externes permettent de consulter les textes et organismes associés.
@@ -17,11 +27,11 @@ Dans Cartes, choisir « Contenu A–Z » pour regrouper les cartes par type ou s
 
 Dans Séances, plusieurs types peuvent être choisis ensemble et mémorisés. Le classement automatique suit la première étiquette reconnue. Le champ facultatif contentType dans le JSON ou le menu de l’éditeur permet de le préciser. Les valeurs correspondent aux catégories de main.ts, par exemple Dates, Sigles ou Posture ES.
 
-Les 16 illustrations de renards sont embarquées dans l’application pour fonctionner hors connexion. La séance et la carte déterminent le dessin, en évitant les répétitions immédiates.
+Les 16 illustrations initiales et les sept nouvelles planches illustrées sont embarquées dans l’application pour fonctionner hors connexion. La séance et la carte déterminent le dessin, en évitant les répétitions immédiates.
 
 ## Utilisation
 
-Le fichier docs/index.html contient l’application autonome. On peut le tester dans un navigateur autorisant JavaScript et le stockage des fichiers locaux. La prévisualisation d’un fichier dans une messagerie ou dans Fichiers sur iPhone peut rester statique. Pour un usage quotidien, privilégier la version installée depuis une adresse HTTPS stable.
+Le dossier docs contient les ressources de l’application. On peut le tester dans un navigateur autorisant JavaScript et le stockage des fichiers locaux. La prévisualisation d’un fichier dans une messagerie ou dans Fichiers sur iPhone peut rester statique. Pour un usage quotidien, privilégier la version installée depuis une adresse HTTPS stable.
 
 1. Sur l’accueil, « Commencer » lance la sélection. Essaie de retrouver la réponse avant de toucher la carte. Choisis « À revoir » pour une réponse partielle. Pour un QCM, coche tout ce qui s’applique, puis valide.
 2. « Cartes » permet de rechercher, créer, modifier, dupliquer, archiver et classer des cartes. Les filtres portent sur toute la sélection, y compris les résultats situés au-delà de la première page.
@@ -67,4 +77,4 @@ python3 -m http.server 8080 --directory docs
 
 Ouvrir http://localhost:8080 dans un navigateur. Les sources principales sont main.ts, style.css, DEES.json, worker.js et build.cjs. Les licences des polices, des pictogrammes et de ts-fsrs sont dans licences.txt. L’illustration d’origine est intégrée localement.
 
-Pour les essais tactiles, installer Python, Playwright et Chromium, puis exécuter python3 verify.py, python3 morechecks.py et python3 content_ui.py. Ces tests utilisent un profil temporaire. Ils créent des fichiers de contrôle dans le répertoire courant. Les essais ont été réalisés sur Chromium avec simulation tactile. Safari sur iPhone et Android physique restent à valider.
+Pour les essais tactiles, installer Python, Playwright et Chromium, puis exécuter python3 verify.py, python3 morechecks.py et python3 content_ui.py, python3 reading_ui.py et python3 upgrade2.py. Le dernier test demande un clone complet du dépôt avec l’historique de la version précédente. Ces tests utilisent un profil temporaire. Ils créent des fichiers de contrôle dans le répertoire courant. Les essais ont été réalisés sur Chromium avec simulation tactile. Safari sur iPhone et Android physique restent à valider.

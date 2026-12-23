@@ -1,0 +1,35 @@
+from smoke import *
+def wait():p.wait_for_timeout(380)
+tap('nav button',2)
+assert p.locator('.books .cover').count()==16
+p.fill('#bookSearch','PMI')
+tap('.books .cover');wait()
+t('Original');p.locator('dialog a').first.wait_for()
+wait()
+with p.expect_download() as ev:t('Télécharger')
+assert os.path.getsize(ev.value.path())>300000
+tap('dialog button')
+tap('header button',2);tap('header button',3)
+tap('.pen')
+t('Note');p.fill('#notes','Test éducation');tap('dialog .cta')
+assert 'Test éducation' in p.locator('body').inner_text()
+tap('header button')
+t('Ajouter');t('Écrire une fiche')
+p.fill('#docTitle','Fiche exemple');p.fill('#docBody','# Partie 1\nExemple\n# Partie 2\nDeuxième');t('Enregistrer la fiche');t('Suite');wait()
+assert 'Deuxième' in p.locator('body').inner_text()
+tap('header button');t('Ajouter')
+p.set_input_files('#attachment','docs/180.png')
+t('Enregistrer la fiche');p.wait_for_selector('#attached img')
+wait();data=read()
+assert len(data['shelf']['docs'])==2 and not data['marks']
+p.evaluate('navigator.serviceWorker.ready.then(()=>true)')
+ctx.set_offline(True);p.reload();wait();tap('nav button',2);tap('.books .cover',2);t('Original');p.locator('dialog a').first.wait_for()
+tap('dialog button');tap('header button');tap('nav button',0);t('Importer ou sauvegarder')
+with p.expect_download() as ev:t('Sauvegarde complète')
+saved=json.load(open(ev.value.path()))
+assert len(saved['files'])==1 and saved['state']['shelf']['docs']==data['shelf']['docs']
+p.set_input_files('#file',dict(name='test.json',mimeType='application/json',buffer=json.dumps(saved).encode()))
+tap('dialog .cta');wait();tap('nav button',2);tap('.books .cover')
+p.wait_for_selector('#attached img');assert p.locator('#attached img').evaluate('e=>e.naturalWidth')>0
+print('Lecture, annotation, marque-page, création, import image, PDF hors ligne, sauvegarde et restauration OK')
+b.close()

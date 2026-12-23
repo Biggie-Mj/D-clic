@@ -15,10 +15,10 @@ def dims(tag):
 def sample():
  for wid,hei in [(320,568),(375,667),(390,844),(430,932),(1000,890)]:
   p.set_viewport_size(dict(width=wid,height=hei))
-  for li in [0,2,1,3]:
+  for li in [0,2,1,3,4]:
    tap('nav button',li);dims([wid,li])
   tap('header button');dims('settings')
-  tap('nav button',1);tap('.pair .cta');dims('edit')
+  tap('nav button',1);t('Créer');dims('edit')
   tap('header button');tap('.alt');dims('io')
  print('mobile checked')
 sample()
@@ -31,10 +31,10 @@ p.reload();wait()
 assert read()['session']==s and p.locator('[aria-pressed=true]').count()==1
 tap('.cta');wait();tap('.cta');wait();press('Annuler la dernière réponse');wait();assert len(read()['events'])==1
 print('undo, reload ok')
-tap('header button');tap('nav button',1);tap('.pair .cta')
+tap('header button');tap('nav button',1);t('Créer')
 setVal('#prompt','Question test');setVal('#answer','Bonne réponse');setVal('#newgroup','Maths');press('Enregistrer');wait()
 assert read()['book']['cards'][0]['prompt']=='Question test'
-tap('.pair .cta');select('#kind','multiple');setVal('#prompt','QCM ?')
+t('Créer');select('#kind','multiple');setVal('#prompt','QCM ?')
 for k,t1 in enumerate(['mon','ton','ils']):
  r=p.locator('.optform').nth(k);r.locator('input').nth(1).fill(t1)
  if k<2:r.locator('input').nth(0).check()
@@ -71,7 +71,7 @@ p.set_input_files('#file','tmp.json');tap('dialog .cta');wait()
 data=read()
 for k in ['book','marks','events','session']:assert orig[k]==data[k],k
 print('restore OK')
-tap('nav button',2);select('#size','3');select('#mode','exam');select('#kind','quiz')
+tap('nav button',3);select('#size','3');select('#mode','exam');select('#kind','quiz')
 tap('.cta')
 for i in range(3):
  wait();tap('.option');tap('.cta')

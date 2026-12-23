@@ -6,7 +6,7 @@ threading.Thread(target=srv.serve_forever,daemon=True).start()
 from playwright.sync_api import sync_playwright
 import time,os,json
 w=sync_playwright().start()
-b=w.chromium.launch(args=['--no-sandbox','--disable-gpu'])
+b=w.chromium.launch(executable_path=os.getenv('CHROMIUM') or None,args=['--no-sandbox','--disable-gpu'])
 ctx=b.new_context(viewport={'width':390,'height':844},has_touch=True,is_mobile=True)
 p=ctx.new_page()
 p.on('pageerror',lambda e: print('ERR',e,e.stack))
@@ -21,7 +21,7 @@ def shot(name):
  p.wait_for_timeout(350)
  p.screenshot(path=name+'.png',full_page=True)
  print(name,p.evaluate('[document.body.scrollWidth,document.body.scrollHeight]'),p.locator('body').inner_text()[:100])
-def read():return p.evaluate("""async()=>await new Promise(r=>{let d=indexedDB.open('declic-clairiere');d.onsuccess=()=>{let q=d.result.transaction('journal').objectStore('journal').get('app');q.onsuccess=()=>r(q.result)}})""")
+def read():return p.evaluate("""async()=>await new Promise(r=>{let d=indexedDB.open('declic-clairiere');d.onsuccess=()=>{let q=d.result.transaction('journal').objectStore('journal').get('app');q.onsuccess=()=>{let x=q.result;if(!x?.split)return r(x);let o=q.transaction.objectStore('journal'),a=o.get('cards'),b=o.get('shelf');b.onsuccess=()=>{x.book=a.result;x.shelf=b.result;delete x.split;r(x)}}}})""")
 if __name__=='__main__':
  shot('home')
  tap('.hero .cta');shot('front')
