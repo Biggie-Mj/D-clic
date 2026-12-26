@@ -1,13 +1,13 @@
-const cache='declic-clairiere-9b49b498ad7d'
-const entry='./declic-3-0-1.html'
+const cache='declic-clairiere-89ae4234da30'
+const entry='./declic-4-0-0.html'
 const files=[...Array.from({length:7},(_,i)=>'./scene'+i+'.webp'),'./originaux.bin','./manifest.webmanifest','./192.png','./512.png','./180.png','./icon.svg']
 const root=self.registration.scope
-const home=new Set([root,new URL('index.html',root).href,new URL(entry,root).href])
+const home=new Set([root,new URL('declic-3-0-1.html',root).href,new URL('index.html',root).href,new URL(entry,root).href])
 self.addEventListener('install',event=>event.waitUntil((async()=>{
  const store=await caches.open(cache)
  // Avoid caching a previous edition from a stale CDN response for the root.
  const page=await fetch(entry,{cache:'no-store'})
- if(!page.ok||!(await page.clone().text()).includes('name="declic-build" content="3.0.1"'))throw Error('Édition indisponible')
+ if(!page.ok||!(await page.clone().text()).includes('name="declic-build" content="4.0.0"'))throw Error('Édition indisponible')
  await store.put(entry,page)
  await store.addAll(files.map(path=>new Request(path,{cache:'reload'})))
  await self.skipWaiting()
