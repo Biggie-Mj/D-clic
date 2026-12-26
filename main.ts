@@ -165,7 +165,7 @@ function home(){
  ${cta(()=>resume?goto('review'):n?start(queue):prepare('free','', '',S.prefs.goal),resume?'Continuer':n?'Commencer':'Séance libre')}</section>
  <div class="row caption"><small>${resume?modeNames[s.mode]:n?queue.filter(ready).length+' à échéance · '+queue.filter(c=>!due(c)).length+' inédites':'Aucune carte due'}</small>${b(why,'Pourquoi ?','circle-help')}</div>
  ${guideLink()}
- <div class="block"><h2>À ton rythme</h2><div class="pair">${[['rotate-ccw','À revoir',weaks.length?weaks.length+' à renforcer':'Aucun doute',()=>weaks.length?start(choose(weaks,S.prefs.goal),'retry'):goto('stats')],['sliders-horizontal','Sur mesure','Créer une séance',()=>goto('custom')]].map(([k,t,u,f])=>b(f,`<span class="row"><i class="badge">${ico(k)}</i>${ico('chevron-right')}</span>${t}<small>${u}</small>`,'','tile')).join('')}</div></div>
+ <div class="block"><h2>À ton rythme</h2><div class="pair">${[['rotate-ccw','À revoir',weaks.length?weaks.length+' à renforcer':'Aucun doute',()=>weaks.length?start(choose(weaks,S.prefs.goal),'retry'):goto('stats')],['sliders-horizontal','Sur mesure','QCM et flashcards',()=>goto('custom')]].map(([k,t,u,f])=>b(f,`<span class="row"><i class="badge">${ico(k)}</i>${ico('chevron-right')}</span>${t}<small>${u}</small>`,'','tile')).join('')}</div></div>
  ${plus?b(supplements,`<i class="badge">${ico('book-open')}</i><div>Réviser les compléments<small>${plus} cartes · Choisir ma séance</small></div><span class="chev">${ico('chevron-right')}</span>`,'','panel summary'):''}
  ${b(()=>goto('stats'),meter(count,a.length,Math.round(100*count/(a.length||1))+'%')+`<div>Mon parcours<small>${count} / ${a.length} en révision espacée · ${a.filter(c=>state(c)==='solid').length} consolidées</small></div><span class="chev">${ico('chevron-right')}</span>`,'','panel summary')}
  ${s?.end?b(()=>goto('end'),'Dernier bilan','flag'):b(()=>goto('io'),'Importer ou sauvegarder','file-up')}`
@@ -628,7 +628,7 @@ function preview(raw){
 function settings(){return top('Mes réglages','arrow-left',()=>goto('home'))+`<div class="panel inspect block">${select('Objectif quotidien et taille de séance','goal',[3,5,10,15,20,30,50].map(n=>[n,n+' cartes']),S.prefs.goal)}
  ${field('Date d’examen','exam',S.prefs.exam,'date')}<label class="inline"><input type="checkbox" id="dark" ${S.prefs.dark?'checked':''}>Clairière de nuit</label><label class="inline"><input type="checkbox" id="motion" ${S.prefs.motion?'checked':''}>Animations</label><label class="inline"><input id="sound" type="checkbox" ${S.prefs.sound?'checked':''}>Sons doux</label><label class="inline"><input id="buzz" type="checkbox" ${S.prefs.buzz?'checked':''}>Vibrations si disponibles</label>
  ${cta(()=>{S.prefs={sound:$('#sound').checked,buzz:$('#buzz').checked,goal:+val('goal'),dark:$('#dark').checked,motion:$('#motion').checked,exam:val('exam')};goto('home')},'Enregistrer','check')}</div>
- ${b(()=>goto('io'),'Importer et sauvegarder','download','cta alt')}<small>Déclic · Clairière 4.1 · Étape 4 · Données locales. Exporte régulièrement ta sauvegarde. Recueil DEES du 25 décembre 2026. Les notices renvoient à la rubrique ou à la bibliographie de la page. Vérifie les évolutions du droit avant un devoir ou une intervention.</small>
+ ${b(()=>goto('io'),'Importer et sauvegarder','download','cta alt')}<small>Déclic · Clairière 4.1.0 · Données locales. Exporte régulièrement ta sauvegarde. Recueil DEES du 25 décembre 2026. Les notices renvoient à la rubrique ou à la bibliographie de la page. Vérifie les évolutions du droit avant un devoir ou une intervention.</small>
  ${b(storageInfo,'Stockage et mises à jour','layers')}<p id="offline" class="note">${location.protocol==='file:'?'Fichier autonome. Utilise la version hébergée pour installer Déclic.':offline}</p>`}
 function growth(cs){
  const total=cs.length,solid=cs.filter(c=>state(c)==='solid').length
@@ -760,7 +760,7 @@ function openGuide(target=''){
  policy=target;section=lookup='';stars=false;visible=14;goto('guidePage')
 }
 function guideLink(){
- return b(()=>openGuide(),sprite(6,4)+'<div>Le recueil · v4.0<small>1 000 notices · 16 politiques</small></div>'+ico('chevron-right'),'','panel summary guideLink')
+ return b(()=>openGuide(),sprite(6,4)+'<div>Le recueil · v4.1<small>1 000 notices · 16 politiques</small></div>'+ico('chevron-right'),'','panel summary guideLink')
 }
 function guidePage(){
  return top('Le recueil','arrow-left',()=>goto('home'))+

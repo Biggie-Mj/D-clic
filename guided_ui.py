@@ -43,7 +43,9 @@ with http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Handler
     page.locator(".guideNotice button").last.click()
     click("Retour au recueil")
     click("Accueil")
-    click("Commencer")
+    click("Séances")
+    click("QCM")
+    click("Commencer · 10 questions")
     state = read("app")["session"]
     cards = {c["id"]: c for c in read("cards")["cards"]}
     assert len({cards[i]["tags"][0] for i in state["queue"]}) == 4
@@ -86,6 +88,26 @@ with http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Handler
     click("Séances")
     click("Commencer · 5 questions")
     assert not set(selected["queue"]).intersection(read("app")["session"]["queue"])
+    click("Pause et reprise")
+    click("Séances")
+    click("Réinitialiser")
+    click("Identifier")
+    click("Commencer · 10 questions")
+    for grade in range(3):
+        page.wait_for_timeout(350)
+        assert not page.locator(".selfGrade").count()
+        page.locator(".front").click()
+        assert page.locator(".back a").count()
+        page.locator(".selfGrade button").nth(grade).click()
+    page.wait_for_timeout(350)
+    result = read("app")
+    recent = result["events"][-3:]
+    assert [(e["ok"], e["doubt"]) for e in recent] == [(False, False), (True, True), (True, False)]
+    assert all(e["direction"]=="identify" for e in recent)
+    assert all(e["card"] in result["marks"] for e in recent)
+    click("Pause et reprise")
+    click("Progrès")
+    assert "1 / 3 sans hésitation" in page.locator("body").inner_text()
     # Remplacer uniquement la base temporaire du navigateur de test.
     app.update(catalogEdition=2, events=[], marks={}, session=None, off=[], page="home", rev=10)
     book = json.loads(Path("DEES.json").read_text(encoding="utf-8"))
@@ -103,7 +125,7 @@ with http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Handler
         page.get_by_role("button", name="Commencer", exact=True).first.wait_for()
         migrated = read("app")
         assert len(migrated["off"]) == 1183 and migrated["fav"] == app["fav"]
-        assert len(read("cards")["cards"]) == 1757
+        assert len(read("cards")["cards"]) == 2664
     assert not errors, errors
     browser.close()
     server.shutdown()

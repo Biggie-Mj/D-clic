@@ -1,4 +1,4 @@
-# Déclic · Clairière 4.0
+# Déclic · Clairière 4.1
 
 Application de révision du DEES sans compte, pour téléphone et tablette.
 
@@ -12,13 +12,13 @@ Le tirage privilégie les cartes absentes de la séance précédente à priorit�
 
 Les graphiques sur 7 ou 30 jours comptent les réponses dans tous les modes. Les états de mémoire et les arbres dépendent des révisions espacées. Un retour réussi sans hésitation au moins 24 h après une difficulté est compté une fois par exercice sur la période. Les confusions répétées reposent sur au moins deux sélections de la même mauvaise réponse pour la même version d’un exercice. Une lecture est enregistrée avec « Marquer comme lue » dans le recueil.
 
-Le catalogue reste celui de la version 3. La mise à jour conserve les données locales. Publier ensemble les fichiers de docs, y compris les deux adresses versionnées et le service worker. Le lien declic-4-0-0.html permet de charger la version 4 même si une ancienne page est en cache.
+La mise à jour conserve les données locales. Publier ensemble les fichiers de docs, y compris les trois adresses versionnées et le service worker. Le lien [Déclic 4.1](https://biggie-mj.github.io/D-clic/declic-4-1-0.html) permet de charger la version actuelle même si une ancienne page est en cache.
 
 ## Comprendre et mémoriser
 
 Le [recueil](recueil.json) rassemble 1 000 notices réparties entre 16 politiques sociales et six types. Une notion commune peut figurer dans plusieurs politiques. Les références précisent la page d’origine et donnent accès aux sources. La recherche accepte les mots sans accents. Dans « Recueil », choisir une politique, filtrer par type ou enregistrer une notice en favori. « Lire la fiche » ouvre le passage correspondant.
 
-Les 574 exercices intégrés ont une seule réponse correcte. Ils portent sur les missions, les sigles, les dates et les situations concrètes. Les autres notices restent disponibles en lecture. « Défi libre » lance une sélection et « Séance libre » reprend les filtres. En cas d’erreur, déplier la comparaison pour comprendre la différence entre les deux propositions. Le bilan permet de retravailler les erreurs et les hésitations.
+Les 574 QCM intégrés ont une seule réponse correcte. Ils portent sur les missions, les sigles, les dates et les situations concrètes. Chaque notice propose aussi une question de rappel actif. « Défi libre » lance une sélection et « Séance libre » reprend les filtres. En cas d’erreur, déplier la comparaison pour comprendre la différence entre les deux propositions. Le bilan permet de retravailler les erreurs et les hésitations.
 
 ### Passage à la version 3
 
@@ -92,9 +92,9 @@ Ouvrir http://localhost:8080 dans un navigateur. Les sources principales sont ma
 
 Après compilation, installer Playwright pour Python et Chromium puis exécuter `python3 guided_ui.py`. Le test utilise un profil temporaire et son propre serveur local. La variable CHROMIUM_PATH permet de spécifier un navigateur installé. Les scripts des éditions précédentes ciblent leur ancienne interface. Safari sur iPhone et iPad reste à vérifier.
 
-## Étape 4 · Rappel actif en développement
+## Rappel actif · version 4.1
 
-La branche contient les sources. Pour tester cette étape, exécuter `npm ci`, `npm test` puis `npm run build` et servir le dossier `docs` sur localhost. Les pages publiées restent celles de la version 4.0 jusqu’à la livraison.
+Pour tester la version 4.1, exécuter `npm ci`, `npm test` puis `npm run build` et servir le dossier `docs` sur localhost.
 
 Les 574 QCM conservent leurs identifiants. Le fichier recall.json associe 760 familles aux notices de recueil.json et ajoute 147 questions inversées. Les 907 exercices ont un identifiant stable par famille et par sens. Une notion transversale garde le même calendrier dans les 16 politiques. Les statistiques par politique se recoupent donc pour les cartes communes.
 
