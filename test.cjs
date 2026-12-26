@@ -124,3 +124,35 @@ console.log('16 fiches, 142 pages et références OK')
  assert.deepEqual(snapshot,state)
  console.log('1 000 notices, 574 exercices, renvois aux fiches et migration V3 OK')
 }
+
+{
+ const {draw,insights}=require('./learning.cjs')
+ const cards=require('./guided.cjs').makeBook(require('./recueil.json')).cards
+ let recent=[]
+ for(let i=0;i<100;i++){
+  const deck=draw(cards.slice(i).concat(cards.slice(0,i)),{recent})
+  assert.equal(deck.length,10)
+  assert.equal(new Set(deck.map(c=>c.tags[0])).size,4)
+  assert.equal(new Set(deck.map(c=>c.conceptId)).size,10)
+  assert(!deck.some(c=>recent.includes(c.id)))
+  recent=deck.map(c=>c.id)
+ }
+ const now=Date.now(),day=86400000
+ const mark=(delta,ok)=>({ok,fs:{due:new Date(now+delta).toISOString()}})
+ const marks={[cards[0].id]:mark(day,true),[cards[1].id]:mark(-day,true),[cards[2].id]:mark(-day,false)}
+ const plan=draw(cards,{plan:true,now,marks,maxNew:3,recent:[cards[2].id]})
+ assert.equal(plan.length,5)
+ assert.deepEqual(plan.slice(0,2),[cards[2],cards[1]])
+ assert(!plan.includes(cards[0]))
+ assert.deepEqual(draw(cards.slice(0,2),{plan:true,now,marks,maxNew:0}),[cards[1]])
+ const base={sid:'s',mode:'plan',type:'single',card:'A',rev:1,ok:false,t:now,sel:['X']}
+ const rows=[base,{...base,t:now+50,mode:'retry'}, {...base,mode:'retry',ok:true,t:now+200}]
+ assert.equal(insights(rows).recovered.size,0)
+ const r=insights([...rows,{...base,t:now+day,prior:now,ok:true,consolidated:true}])
+ assert.equal(r.sure,1)
+ assert.equal(r.solid.size,1)
+ assert.equal(r.recovered.size,1)
+ assert.deepEqual(r.confusions,[['A',1,'X',2]])
+ assert.equal(insights([base,{...base,t:now+day,ok:true,doubt:true}]).recovered.size,0)
+ console.log('V4 · 100 tirages, échéances, plafonds, confusions et progrès différés OK')
+}

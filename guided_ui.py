@@ -1,4 +1,4 @@
-"""Parcours V3, depuis la racine du dépôt avec Playwright et Chromium."""
+"""Parcours V4, depuis la racine du dépôt avec Playwright et Chromium."""
 import functools
 import http.server
 import json
@@ -39,11 +39,17 @@ with http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Handler
     click("Recueil")
     page.fill("#lookup", "aemo")
     page.locator(".guideNotice .round").first.click()
+    click("Marquer comme lue")
     page.locator(".guideNotice button").last.click()
     click("Retour au recueil")
     click("Accueil")
     click("Commencer")
-    page.locator(".options .option").filter(has_text="OFPRA").click()
+    state = read("app")["session"]
+    cards = {c["id"]: c for c in read("cards")["cards"]}
+    assert len({cards[i]["tags"][0] for i in state["queue"]}) == 4
+    first = state["queue"][0]
+    idx = state["orders"][first].index(cards[first]["correctOptionIds"][0])
+    page.locator(".options .option").nth(idx).click()
     click("Vérifier")
     click("J’ai hésité")
     assert page.evaluate("document.documentElement.scrollWidth") == 390
@@ -56,6 +62,30 @@ with http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Handler
     page.get_by_text("Révision espacée · 2/10", exact=True).first.wait_for()
     assert page.evaluate("document.documentElement.scrollWidth") == 820
 
+    resumed = read("app")["session"]
+    assert resumed["queue"] == state["queue"] and resumed["orders"] == state["orders"]
+    click("Pause et reprise")
+    click("Progrès")
+    click("30 jours")
+    assert page.locator(".daycell").count() == 30
+    assert "1 / 1000" in page.locator(".reading4").inner_text()
+    page.locator(".rhythm button.chip").click()
+    click("Fermer")
+    click("Séances")
+    page.select_option("#oneGroup", "dees02")
+    click("Dates")
+    click("Libre")
+    click("5")
+    assert page.input_value("#oneGroup") == "dees02"
+    assert page.locator(".launch").get_by_role("button").inner_text().endswith("5 questions")
+    page.on("dialog", lambda d: d.accept())
+    click("Commencer · 5 questions")
+    selected = read("app")["session"]
+    assert all("dees02" in cards[i]["groupIds"] and "Dates" in cards[i]["tags"] for i in selected["queue"])
+    click("Pause et reprise")
+    click("Séances")
+    click("Commencer · 5 questions")
+    assert not set(selected["queue"]).intersection(read("app")["session"]["queue"])
     # Remplacer uniquement la base temporaire du navigateur de test.
     app.update(catalogEdition=2, events=[], marks={}, session=None, off=[], page="home", rev=10)
     book = json.loads(Path("DEES.json").read_text(encoding="utf-8"))

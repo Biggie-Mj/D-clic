@@ -1,12 +1,24 @@
-# Déclic · Clairière 3.0
+# Déclic · Clairière 4.0
 
 Application de révision du DEES sans compte, pour téléphone et tablette.
+
+## Préparer une séance
+
+« Aujourd’hui » donne priorité aux cartes dues selon leur retard et leur difficulté, puis aux nouveautés. « Mes difficultés » reprend les erreurs et les hésitations du calendrier. « Libre » permet de travailler sans attendre une échéance. « Examen blanc » réserve les corrections des QCM au bilan. Seul « Aujourd’hui » modifie le calendrier. Les filtres restent en place lors des changements d’objectif ou de taille. Le réglage « Affiner » permet de combiner les politiques et de limiter les nouveautés.
+
+Le tirage privilégie les cartes absentes de la séance précédente à priorité égale, espace les variantes et équilibre les formats et les thèmes. Une sélection restreinte peut imposer des répétitions. La reprise conserve les questions et les options dans leur ordre initial.
+
+## Comprendre ses progrès
+
+Les graphiques sur 7 ou 30 jours comptent les réponses dans tous les modes. Les états de mémoire et les arbres dépendent des révisions espacées. Un retour réussi sans hésitation au moins 24 h après une difficulté est compté une fois par exercice sur la période. Les confusions répétées reposent sur au moins deux sélections de la même mauvaise réponse pour la même version d’un exercice. Une lecture est enregistrée avec « Marquer comme lue » dans le recueil.
+
+Le catalogue reste celui de la version 3. La mise à jour conserve les données locales. Publier ensemble les fichiers de docs, y compris les deux adresses versionnées et le service worker. Le lien declic-4-0-0.html permet de charger la version 4 même si une ancienne page est en cache.
 
 ## Comprendre et mémoriser
 
 Le [recueil](recueil.json) rassemble 1 000 notices réparties entre 16 politiques sociales et six types. Une notion commune peut figurer dans plusieurs politiques. Les références précisent la page d’origine et donnent accès aux sources. La recherche accepte les mots sans accents. Dans « Recueil », choisir une politique, filtrer par type ou enregistrer une notice en favori. « Lire la fiche » ouvre le passage correspondant.
 
-Les 574 exercices intégrés ont une seule réponse correcte. Ils portent sur les missions, les sigles, les dates et les situations concrètes. Les autres notices restent disponibles en lecture. « Défi express » lance une sélection et « Réviser la sélection » reprend les filtres. En cas d’erreur, déplier la comparaison pour comprendre la différence entre les deux propositions. Le bilan permet de retravailler les erreurs et les hésitations.
+Les 574 exercices intégrés ont une seule réponse correcte. Ils portent sur les missions, les sigles, les dates et les situations concrètes. Les autres notices restent disponibles en lecture. « Défi libre » lance une sélection et « Séance libre » reprend les filtres. En cas d’erreur, déplier la comparaison pour comprendre la différence entre les deux propositions. Le bilan permet de retravailler les erreurs et les hésitations.
 
 ### Passage à la version 3
 
@@ -37,7 +49,7 @@ Le dossier docs contient les ressources de l’application. On peut le tester da
 1. Sur l’accueil, « Commencer » lance la sélection. Choisir une réponse puis « Vérifier ». Si la réponse est juste, indiquer son degré de confiance.
 2. « Recueil → Mes cartes » permet de rechercher, créer, modifier, dupliquer, archiver et classer des cartes. Les filtres portent sur toute la sélection, y compris les résultats situés au-delà de la première page.
 3. « Séances » permet de combiner groupes, étiquettes, état et format. « Mémoriser » enregistre un filtre réutilisable. La durée cible donne une estimation de la taille de séance. Elle ne coupe jamais une réponse.
-4. « Progrès » sépare rappels libres, quiz et reprises. Le calendrier inclut les retards dans le premier jour. Les chiffres de l’état des cartes sont cumulatifs. Le filtre de période porte sur les essais.
+4. « Progrès » permet de cibler les exercices par politique et par compétence. Le calendrier inclut les retards dans le premier jour. Les chiffres de l’état des cartes sont cumulatifs. Le filtre de période porte sur les essais.
 5. Les réglages permettent de changer l’objectif, d’activer Clairière de nuit et de fixer la date du devoir. Le rythme suggéré de découverte divise le nombre de cartes inédites par les jours restants.
 6. La pause garde une séance en cours. Commencer une nouvelle séance après confirmation conserve les résultats validés.
 
@@ -76,6 +88,6 @@ npm run build
 python3 -m http.server 8080 --directory docs
 ```
 
-Ouvrir http://localhost:8080 dans un navigateur. Les sources principales sont main.ts, style.css, recueil.json, guided.cjs, DEES.json (comparaison avec la version précédente), worker.js et build.cjs. Les licences des polices, des pictogrammes et de ts-fsrs sont dans licences.txt. L’illustration d’origine est intégrée localement.
+Ouvrir http://localhost:8080 dans un navigateur. Les sources principales sont main.ts, style.css, recueil.json, guided.cjs, learning.cjs, DEES.json (comparaison avec la version précédente), worker.js et build.cjs. Les licences des polices, des pictogrammes et de ts-fsrs sont dans licences.txt. L’illustration d’origine est intégrée localement.
 
 Après compilation, installer Playwright pour Python et Chromium puis exécuter `python3 guided_ui.py`. Le test utilise un profil temporaire et son propre serveur local. La variable CHROMIUM_PATH permet de spécifier un navigateur installé. Les scripts des éditions précédentes ciblent leur ancienne interface. Safari sur iPhone et iPad reste à vérifier.

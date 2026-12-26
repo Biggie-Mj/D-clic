@@ -1,3 +1,4 @@
+import {draw,insights} from './learning.cjs'
 import {fsrs,createEmptyCard,Rating} from 'ts-fsrs'
 import guide from './recueil.json'
 import {makeBook,upgradeGuided} from './guided.cjs'
@@ -11,8 +12,8 @@ const human=t=>new Date(t).toLocaleString('fr-FR',{month:'short',day:'numeric',h
 const copy=x=>JSON.parse(JSON.stringify(x)),mix=a=>{let b=[...a];for(let i=b.length-1;i>0;i--){let j=Math.floor(Math.random()*(i+1));[b[j],b[i]]=[b[i],b[j]]}return b}
 const fs=fsrs({enable_fuzz:false}),uniq=a=>[...new Set(a)], stamp=()=>Date.now()
 const blank=()=>({version:1,shelf:{docs:[],meta:{},size:17},catalogEdition:base.revision,book:copy(base),marks:{},fav:[],off:[],events:[],session:null,presets:[],prefs:{goal:10,exam:'',dark:false,motion:true},page:'home',saved:'',rev:0})
-let db,S=blank(),page='home',persist=true,fail='',undoImport=null,modal=null,filter='all',query='',topic='',showN=24,current=null,draft=null,staged=null,period=0,statGroup='',clock=0,elapsed=0,locked=false
-let options={groups:[],tags:[],kind:'any',status:'any',size:10,minutes:0,shuffle:true,mode:'plan',maxNew:10,allTags:false}
+let db,S=blank(),page='home',persist=true,fail='',undoImport=null,modal=null,filter='all',query='',topic='',showN=24,current=null,draft=null,staged=null,period=7,statGroup='',clock=0,elapsed=0,locked=false
+let options=freshOptions()
 let index=new Map()
 function reindex(){index=new Map(S.book.cards.map(c=>[c.id,c]))}
 const get=id=>index.get(id),items=()=>S.book.cards,groups=()=>S.book.groups,active=()=>{const disabled=new Set(S.off);return items().filter(c=>!disabled.has(c.id))},gname=id=>groups().find(g=>g.id===id)?.name||'Sans groupe',group=c=>c.groupIds?.map(gname).join(' · ')||'Sans groupe'
@@ -62,14 +63,8 @@ async function backup(){try{
  S.saved=day();download({format:'declic-backup',version:1,state:S,files},'Declic-sauvegarde-'+day()+'.json');save();toast('Export demandé. Vérifie le fichier dans tes téléchargements.')}catch{toast('Sauvegarde incomplète. Vérifie le stockage et les pièces jointes.')}}
 const due=c=>S.marks[c.id]?.fs?.due,ready=c=>!!due(c)&&Date.parse(due(c))<=stamp()
 function state(c){const m=S.marks[c.id];if(!m)return 'new';if(!m.ok)return 'weak';if(m.doubt)return 'unsure';if(m.acquired)return 'solid';return c.type==='recall'?'work':'quiz'}
-const names={new:'Nouvelle',weak:'À renforcer',unsure:'Hésitation',quiz:'QCM réussi',solid:'Consolidée',work:'En consolidation',due:'À échéance',fav:'Favoris',off:'Archivées',all:'Toutes',any:'Toutes'}
-function prioritize(cs,shuffle=false,only=false,limit=10000){
- let pool=shuffle?mix(cs):[...cs],rank=c=>ready(c)?(state(c)==='weak'?0:1):!due(c)?2:3
- pool=pool.filter(c=>!only||rank(c)<3).sort((a,b)=>rank(a)-rank(b)||(rank(a)<2?Date.parse(due(a))-Date.parse(due(b)):0))
- let seen=new Set(),second=[],first=[]
- for(const c of pool){if(!due(c)&&limit--<=0)continue;let key=c.conceptId||c.id;(seen.has(key)?second:first).push(c);seen.add(key)}
- return [...first,...second]
-}
+const names={confirmed:'Réussies à confirmer',new:'Nouvelle',weak:'À renforcer',unsure:'Hésitation',quiz:'QCM réussi',solid:'Consolidée',work:'En consolidation',due:'À échéance',fav:'Favoris',off:'Archivées',all:'Toutes',any:'Toutes'}
+
 const modeNames={plan:'Révision espacée',free:'Entraînement libre',exam:'Examen blanc',retry:'Reprise'}
 const session=()=>S.session,nowCard=()=>get(session()?.queue[session().history.length])
 function start(cards,mode='plan',minutes=0){
@@ -103,6 +98,7 @@ function record(success,doubt=false){
  let ok=!!success&&!s.help,t=stamp(),ms=Math.max(0,elapsed),ev={id:uid(),sid:s.id,card:c.id,rev:c.revision||1,type:c.type,ok,mode:s.mode,t,ms,day:day(t),aid:!!s.help,doubt,sel:s.sel.slice(),prior:S.marks[c.id]?.last||null}
  let prev=S.marks[c.id]||null
  if(s.mode!=='exam')feedbackFX(ok);if(s.mode==='plan')schedule(c,ok,t,doubt)
+ ev.consolidated=s.mode==='plan'&&!prev?.acquired&&!!S.marks[c.id]?.acquired
  s.history.push({...ev,prev});S.events.push(ev);s.spent+=ms;s.sel=[];s.back=s.judged=s.help=false;clock=elapsed=0
  s.end=s.history.length===s.queue.length;goto(s.end?'end':'review')
 }
@@ -153,38 +149,25 @@ function supplements(){
  options={groups:[],tags:['Compléments'],kind:'any',status:'any',size:10,minutes:0,shuffle:true,mode:'plan',maxNew:10,allTags:true}
  goto('custom')
 }
-// Entrelacer les deux séries sans modifier l’ordre des cartes dans la bibliothèque.
-function dailyPool(){
- const live=active()
- const queues=new Map()
- for(const c of live){
-   const key=c.groupIds[0]||''
-   if(!queues.has(key))queues.set(key,[])
-   queues.get(key).push(c)
- }
- // Rotate formats and topics while FSRS still places due exercises first.
- const rows=[...queues.values()].map((a,i)=>a.slice(i%a.length).concat(a.slice(0,i%a.length)))
- const ordered=[]
- for(let n=0;ordered.length<live.length;n++)for(const a of rows)if(a[n])ordered.push(a[n])
- return ordered
-}
+
+
 function home(){
- let queue=prioritize(dailyPool(),false,true).slice(0,S.prefs.goal),s=session(),resume=s&&!s.end,n=resume?s.queue.length-s.history.length:queue.length,a=active(),weaks=a.filter(c=>state(c)==='weak'),count=a.filter(c=>S.marks[c.id]).length,trained=uniq(S.events.filter(ev=>ev.day===day()&&ev.mode==='plan'&&!S.off.includes(ev.card)).map(ev=>ev.card)).length
+ let queue=choose(active(),S.prefs.goal,true),s=session(),resume=s&&!s.end,n=resume?s.queue.length-s.history.length:queue.length,a=active(),weaks=a.filter(fragile),count=a.filter(c=>S.marks[c.id]).length,trained=uniq(S.events.filter(ev=>ev.day===day()&&ev.mode==='plan'&&!S.off.includes(ev.card)).map(ev=>ev.card)).length
  let d=S.prefs.exam&&Math.round((Date.parse(S.prefs.exam)-Date.parse(day()))/86400000)
  let plus=a.filter(c=>c.tags.includes('Compléments')).length
  let h=resume?'Reprendre<br>ma séance':!n?'À jour !':!count?'Politiques<br>sociales':'Révision<br>du jour'
  return `<header>${brand()}<div class="inline">${pill('sprout',trained+' / '+S.prefs.goal)}${round(()=>goto('settings'),'settings-2','Réglages')}</div></header>
  <div class="row"><h1>Aujourd’hui</h1>${d!==''&&d>=0?pill('flag',d===0?'Jour J':'J − '+d):''}</div>
  <section class="panel hero">${pet}<div class="bodycopy">${pill('leaf',resume?'En pause':n?'Ta sélection':'Bravo')}<h2>${h}</h2><small>${ico('layers')}${n?n+' carte'+(n>1?'s':'')+' · ≈ '+Math.ceil(n*.6)+' min':'À ton rythme'}</small></div>
- ${cta(()=>resume?goto('review'):n?start(queue):goto('custom'),resume?'Continuer':n?'Commencer':'Séance libre')}</section>
+ ${cta(()=>resume?goto('review'):n?start(queue):prepare('free','', '',S.prefs.goal),resume?'Continuer':n?'Commencer':'Séance libre')}</section>
  <div class="row caption"><small>${resume?modeNames[s.mode]:n?queue.filter(ready).length+' à échéance · '+queue.filter(c=>!due(c)).length+' inédites':'Aucune carte due'}</small>${b(why,'Pourquoi ?','circle-help')}</div>
  ${guideLink()}
- <div class="block"><h2>À ton rythme</h2><div class="pair">${[['rotate-ccw','À revoir',weaks.length?weaks.length+' à renforcer':'Aucune erreur',()=>weaks.length?start(prioritize(weaks).slice(0,S.prefs.goal),'retry'):goto('stats')],['sliders-horizontal','Sur mesure','Créer une séance',()=>goto('custom')]].map(([k,t,u,f])=>b(f,`<span class="row"><i class="badge">${ico(k)}</i>${ico('chevron-right')}</span>${t}<small>${u}</small>`,'','tile')).join('')}</div></div>
+ <div class="block"><h2>À ton rythme</h2><div class="pair">${[['rotate-ccw','À revoir',weaks.length?weaks.length+' à renforcer':'Aucun doute',()=>weaks.length?start(choose(weaks,S.prefs.goal),'retry'):goto('stats')],['sliders-horizontal','Sur mesure','Créer une séance',()=>goto('custom')]].map(([k,t,u,f])=>b(f,`<span class="row"><i class="badge">${ico(k)}</i>${ico('chevron-right')}</span>${t}<small>${u}</small>`,'','tile')).join('')}</div></div>
  ${plus?b(supplements,`<i class="badge">${ico('book-open')}</i><div>Réviser les compléments<small>${plus} cartes · Choisir ma séance</small></div><span class="chev">${ico('chevron-right')}</span>`,'','panel summary'):''}
- ${b(()=>goto('stats'),meter(count,a.length,Math.round(100*count/(a.length||1))+'%')+`<div>Ma progression<small>${count} / ${a.length} cartes étudiées</small></div><span class="chev">${ico('chevron-right')}</span>`,'','panel summary')}
+ ${b(()=>goto('stats'),meter(count,a.length,Math.round(100*count/(a.length||1))+'%')+`<div>Mon parcours<small>${count} / ${a.length} en révision espacée · ${a.filter(c=>state(c)==='solid').length} consolidées</small></div><span class="chev">${ico('chevron-right')}</span>`,'','panel summary')}
  ${s?.end?b(()=>goto('end'),'Dernier bilan','flag'):b(()=>goto('io'),'Importer ou sauvegarder','file-up')}`
 }
-function why(){dialog('Ta sélection',()=>`<p>Les cartes dues passent en premier, en commençant par les erreurs. Déclic complète avec des nouveautés et espace les variantes d’une même notion.</p><p>L’objectif compte les cartes distinctes travaillées en révision espacée aujourd’hui. Le temps est estimé à 36 secondes par carte.</p><p>Une séance libre ou une reprise te permet de t’entraîner sans repousser ta prochaine échéance.</p>${cta(()=>goto('settings'),'Régler mon objectif')}`)}
+function why(){dialog('Ta sélection',()=>`<p>Les cartes dues passent en premier, selon leur retard, puis leurs difficultés. Déclic varie les thèmes et les formats, complète avec des nouveautés et espace les variantes d’une même notion.</p><p>L’objectif compte les cartes distinctes travaillées en révision espacée aujourd’hui. Le temps est estimé à 36 secondes par carte.</p><p>Une séance libre ou une reprise te permet de t’entraîner sans repousser ta prochaine échéance.</p>${cta(()=>goto('settings'),'Régler mon objectif')}`)}
 
 const source=c=>`<div class="sources">${(c.sourceIds||[]).map(id=>S.book.sources.find(r=>r.id===id)).filter(Boolean).map(r=>`<a target="_blank" rel="noopener noreferrer" href="${e(r.url)}">${e(r.title)}${ico('external-link')}</a>`).join('')}${c.id?.startsWith('dees')?'<small>'+e(c.reference||'Fiches DEES')+' · 23 déc. 2026</small>':''}</div>`
 const extra=c=>`${c.explanation?'<p>'+e(c.explanation)+'</p>':''}${c.tip?'<div class="note"><b>'+ico('lightbulb')+'À retenir</b>'+e(c.tip)+'</div>':''}${source(c)}`
@@ -223,29 +206,22 @@ function quiz(c){
 }
 function end(){
  let s=session(),bad=s.history.filter(h=>!h.ok).map(h=>get(h.card)).filter(Boolean),n=s.history.length,hesitant=s.history.filter(h=>h.doubt).map(h=>get(h.card)).filter(Boolean)
- return `<header>${brand()}${pill('flag',modeNames[s.mode])}</header><h1>${s.mode==='retry'?'Reprise terminée':'Séance terminée'}</h1><div class="panel banner">${sprite(4,8+n%8)}<div><h2>${n-bad.length} sur ${n}</h2><p>${bad.length?'Reviens sur les erreurs sans aide.':'Bravo ! Teste à nouveau ta mémoire un autre jour.'}</p></div></div>${bad.length?cta(()=>start(bad,'retry'),'Revoir mes erreurs ('+bad.length+')','rotate-ccw'):''}${hesitant.length?b(()=>start(hesitant,'retry'),'Revoir mes hésitations · '+hesitant.length,'rotate-ccw','cta alt'):''}${undoBtn()}${b(()=>goto('home'),'Accueil','house')}
+ return `<header>${brand()}${pill('flag',modeNames[s.mode])}</header><h1>${s.mode==='retry'?'Reprise terminée':'Séance terminée'}</h1><div class="panel banner">${sprite(4,8+n%8)}<div><h2>${n-bad.length} sur ${n}</h2><p>${s.mode==='exam'?'Correction détaillée ci-dessous.':(n-bad.length-hesitant.length)+' sans hésitation · '+hesitant.length+' avec un doute'}</p><p>${s.history.some(h=>h.consolidated)?'Consolidation réussie · '+s.history.filter(h=>h.consolidated).length+' / '+n:bad.length?'Reviens sur les erreurs sans aide.':'Bravo ! Teste à nouveau ta mémoire un autre jour.'}</p></div></div>${bad.length?cta(()=>start(mix(bad),'retry'),'Revoir mes erreurs ('+bad.length+')','rotate-ccw'):''}${hesitant.length?b(()=>start(mix(hesitant),'retry'),'Revoir mes hésitations · '+hesitant.length,'rotate-ccw','cta alt'):''}${b(()=>{statGroup='';goto('stats')},'Voir mes progrès','chart-no-axes-column','chip')}${undoBtn()}${b(()=>goto('home'),'Accueil','house')}
+ <div class="note">${s.mode==='plan'?'Les prochaines échéances tiennent compte de tes réponses et de tes hésitations.':'Cette séance compte dans ton activité. Le calendrier et les acquis restent inchangés.'}</div>
  <h2>Correction</h2>${s.history.map(h=>{let c=get(h.card);if(!c)return '';return `<details class="panel inspect"><summary><small>${h.doubt?'✓ Avec hésitation':h.ok?'✓ Réussie':'× À revoir'} · ${h.type==='recall'?'Autoévaluation':'QCM'}</small>${e(c.prompt)}</summary><div class="block">${c.type==='recall'?'<p class="copy">'+e(c.answer)+'</p>'+extra(c):feedback(c,h.sel,s.orders[c.id])}${s.mode==='plan'&&due(c)?'<small>Prochaine révision · '+human(due(c))+'</small>':''}</div></details>`}).join('')}`
 }
 
 function field(label,n,v='',kind='text',props=''){return `<label>${label}${kind==='area'?`<textarea id="${n}" ${props}>${e(v)}</textarea>`:`<input id="${n}" type="${kind}" value="${e(v)}" ${props}>`}</label>`}
 function select(label,n,pairs,v){return `<label>${label}<select id="${n}">${pairs.map(([x,t])=>`<option value="${e(x)}" ${String(x)===String(v)?'selected':''}>${e(t)}</option>`).join('')}</select></label>`}
 const val=n=>$('#'+n).value.trim(),pairGroups=()=>groups().map(g=>[g.id,g.name]),types=[['recall','Rappel libre'],['single','Choix unique'],['multiple','Choix multiple']]
-function matches(c,f){return f==='any'||f==='all'||(f==='fav'?S.fav.includes(c.id):f==='due'?ready(c):f==='off'?S.off.includes(c.id):state(c)===f)}
+function matches(c,f){return f==='confirmed'?['work','quiz'].includes(state(c)):f==='any'||f==='all'||(f==='fav'?S.fav.includes(c.id):f==='due'?ready(c):f==='off'?S.off.includes(c.id):state(c)===f)}
 const categories=['Histoire','Dates','Lois et repères','Textes transversaux','Sigles','Notions','Acteurs','Structures et dispositifs','Partenaires locaux','Financement et décisions','Posture ES','Mise en situation','Regards croisés','Évaluation','Synthèse','Approfondissement','Prévention','Autres']
 const labels={'Posture ES':'Rôle de l’éducateur','Acteurs':'Acteurs institutionnels','Notions':'Notions et définitions'}
 const labelFor=k=>labels[k]||k
 const content=c=>categories.includes(c.contentType)?c.contentType:c.tags.find(t=>categories.includes(t))||'Autres'
 const categoryRows=categories.map(t=>[t,labelFor(t)])
 let contentFilter='',ordering='',exercise=''
-function contentMenu(o){
- const chosen=Array.isArray(o.contents)?o.contents:[]
- const rows=active().filter(c=>!o.groups.length||c.groupIds.some(g=>o.groups.includes(g)))
- const counts=new Map()
- for(const c of rows){let k=content(c);counts.set(k,(counts.get(k)||0)+1)}
- return `<details class="panel inspect categories"><summary>Type de contenu · ${chosen.length?chosen.map(labelFor).map(e).join(', '):'Tous'}</summary>
- <small>Plusieurs choix possibles. Les nombres indiquent le total dans les groupes choisis, avant les autres filtres.</small>
- <div class="chips">${choice(()=>{o.contents=[];render()},!chosen.length,'Tous les contenus')}${categories.filter(t=>counts.has(t)||chosen.includes(t)).map(t=>choice(()=>{o.contents=toggled(chosen,t);render()},chosen.includes(t),labelFor(t)+' · '+(counts.get(t)||0))).join('')}</div></details>`
-}
+
 const scenes={'Dates':[1,0,2,15],'Histoire':[2,0,7,15],'Lois et repères':[6,2,7,5],'Sigles':[4,3,7,5],'Notions':[7,4,14,3],'Posture ES':[12,13,10,8],'Structures et dispositifs':[9,8,11,14],'Acteurs':[12,9,8,6],'Mise en situation':[11,12,14,13],'Partenaires locaux':[8,9,12,11]}
 function fox(c){
  const s=session()
@@ -265,7 +241,7 @@ function fox(c){
  return `<span aria-hidden="true" class="fox${c.prompt.length>105?' mini':''}" style="background-position:${prev%4*100/3}% ${Math.floor(prev/4)*100/3}%"></span>`
 }
 
-function selected(){let rows=items().filter(c=>S.off.includes(c.id)===(filter==='off')&&matches(c,filter)&&(!contentFilter||content(c)===contentFilter)&&(!exercise||exercise===c.type)&&(!topic||c.groupIds.includes(topic))&&norm([c.prompt,c.answer,c.tags,c.explanation,c.tip,group(c),...(c.options||[]).map(o=>o.text)].join(' ')).includes(norm(query)))
+function selected(){const off=new Set(S.off);let rows=items().filter(c=>off.has(c.id)===(filter==='off')&&matches(c,filter)&&(!contentFilter||content(c)===contentFilter)&&(!exercise||exercise===c.type)&&(!topic||c.groupIds.includes(topic))&&norm([c.prompt,c.answer,c.tags,c.explanation,c.tip,group(c),...(c.options||[]).map(o=>o.text)].join(' ')).includes(norm(query)))
  return ordering==='content'?rows.sort((a,b)=>labelFor(content(a)).localeCompare(labelFor(content(b)),'fr')):rows
 }
 function filters(){
@@ -274,7 +250,7 @@ function filters(){
  ${select('Type de contenu','contentFilter',[['','Tous les contenus'],...categoryRows],contentFilter)}
  ${select('Exercice','exercise',[['','Tous'],...types],exercise)}
  ${select('Trier par','ordering',[['','Ordre initial'],['content','Contenu A–Z']],ordering)}
- ${select('Suivi','tracking',['all','fav','weak','due','new','solid','off'].map(k=>[k,names[k]]),filter)}
+ ${select('Suivi','tracking',['all','fav','weak','unsure','confirmed','due','new','solid','off'].map(k=>[k,names[k]]),filter)}
  ${cta(()=>{showN=24;render(true)},'Afficher · '+selected().length+' cartes','check')}
  ${b(()=>{query='';goList()},'Tout effacer','rotate-ccw')}`)
 }
@@ -417,7 +393,7 @@ function library(){return top('Mes cartes','arrow-left',()=>jump('guidePage'))+`
  <div class="row">${b(groupEditor,'Groupes','layers')}${b(()=>goto('io'),'Importer','file-up','alt')}${b(()=>editor(),'Créer','plus','chip selected')}</div><div id="list" class="block">${list()}</div>`}
 function list(){
  const a=selected()
- return `<div class="row"><h2>${a.length} carte${a.length!==1?'s':''}</h2>${a.length&&filter!=='off'?b(()=>start(a,'free'),'Réviser','play'):''}</div><details class="tools"><summary>Actions sur la sélection</summary>${a.length?b(()=>download(packOf(a),'Declic-selection.json'),'Exporter ces cartes en JSON','download'):'<p>Modifie les filtres pour élargir ta sélection.</p>'}
+ return `<div class="row"><h2>${a.length} carte${a.length!==1?'s':''}</h2>${a.length&&filter!=='off'?b(()=>start(choose(a,a.length),'free'),'Réviser','play'):''}</div><details class="tools"><summary>Actions sur la sélection</summary>${a.length?b(()=>download(packOf(a),'Declic-selection.json'),'Exporter ces cartes en JSON','download'):'<p>Modifie les filtres pour élargir ta sélection.</p>'}
  ${a.length?b(()=>batchGroup(a),'Ajouter ces cartes à un groupe','layers'):''}
  </details>${!a.length?'<p>Aucune carte trouvée. Modifie les filtres.</p>':''}${a.slice(0,showN).map(c=>`<article class="panel inspect"><details><summary><small class="categoryName">${e(labelFor(content(c)))}</small><small>${e(group(c))} · ${names[state(c)]}</small>${e(c.prompt)}</summary><div class="block">${c.type==='recall'?'<p class="copy">'+e(c.answer)+'</p>'+extra(c):feedback(c,c.correctOptionIds,c.options.map(o=>o.id))}
  <small>${e((c.tags||[]).join(' · '))}${due(c)?' / '+human(due(c)):''}</small>${b(()=>editor(c,true),'Dupliquer','layers')}${b(()=>archive(c),filter==='off'?'Restaurer':'Archiver','book-open')}</div></details><div class="row">${fav(c)}${b(()=>editor(c),'Modifier','pencil')}${filter!=='off'?b(()=>start([c],'free'),'Réviser','play'):''}</div></article>`).join('')}
@@ -425,7 +401,7 @@ function list(){
 }
 document.addEventListener('input',ev=>{let t=ev.target;if(t.id==='search'){query=t.value;showN=24;$('#list').innerHTML=list()}})
 document.addEventListener('change',ev=>{let t=ev.target;if(['group','exercise','ordering','contentFilter','tracking'].includes(t.id)){topic=val('group');exercise=val('exercise');ordering=val('ordering');contentFilter=val('contentFilter');filter=val('tracking');showN=24;$('#modal .cta').innerHTML='Afficher · '+selected().length+' cartes'+ico('check')}if(t.id==='file'&&t.files[0])t.files[0].text().then(x=>preview(x)).catch(()=>problem('Fichier illisible.'))
-if(t.closest('#conf')){readConfig();render()}})
+if(t.closest('#conf')){readConfig(t);render()}})
 function batchGroup(rows){
  dialog('Classer la sélection',()=>select('Groupe de destination','batch',pairGroups(),groups()[0]?.id)+cta(()=>{
    const id=val('batch')
@@ -478,38 +454,62 @@ function commitCard(){
  }catch(ex){problem(ex.message)}
 }
 const toggled=(a,x)=>a.includes(x)?a.filter(y=>y!==x):[...a,x]
-function pool(o){
- let a=active().filter(c=>(!o.contents?.length||o.contents.includes(content(c)))&&(!o.groups.length||c.groupIds.some(g=>o.groups.includes(g)))&&(!o.tags.length||o.tags[o.allTags?'every':'some'](t=>c.tags.includes(t)))&&matches(c,o.status)&&(o.kind==='any'||(o.kind==='quiz'?c.type!=='recall':c.type==='recall')))
- a=o.mode==='plan'?prioritize(a,o.shuffle,false,o.maxNew):o.shuffle?mix(a):a
- return a.slice(0,Math.min(o.size||10000,o.minutes?Math.max(1,Math.floor(o.minutes/.6)):10000))
+function choose(cards,size,plan=false,shuffle=true,maxNew=10000){
+ return draw(shuffle?mix(cards):cards,{size,plan,ordered:!shuffle,maxNew,marks:S.marks,recent:S.session?.queue||[]})
 }
-function readConfig(){if(!$('#conf'))return;for(let k of ['mode','kind','status','size','minutes','maxNew'])options[k]=['size','minutes','maxNew'].includes(k)?Number(val(k)):val(k)}
+function freshOptions(){
+ return {groups:[],tags:[],contents:[],kind:'any',status:'any',size:10,minutes:0,shuffle:true,mode:'plan',maxNew:10000,allTags:false,focus:false}
+}
+function prepare(mode='plan',g='',type='',size=5){
+ options={...freshOptions(),groups:g?[g]:[],contents:type?[type]:[],size,...intent(mode)}
+ goto('custom')
+}
+const intent=k=>({mode:k==='focus'?'retry':k,focus:k==='focus'})
+const fragile=c=>['weak','unsure'].includes(state(c))
+const fits=(c,t)=>content(c)===t||t==='Lois et repères'&&c.tags.includes(t)
+function pool(o){
+ const eligible=active().filter(c=>(!o.focus||fragile(c))&&(!o.contents?.length||o.contents.some(t=>fits(c,t)))&&(!o.groups.length||c.groupIds.some(g=>o.groups.includes(g)))&&(!o.tags.length||o.tags[o.allTags?'every':'some'](t=>c.tags.includes(t)))&&matches(c,o.status)&&(o.kind==='any'||(o.kind==='quiz'?c.type!=='recall':c.type==='recall')))
+ return choose(eligible,Math.min(o.size||10000,o.minutes?Math.max(1,Math.floor(o.minutes/.6)):10000),o.mode==='plan',o.shuffle,o.maxNew)
+}
+function readConfig(target){
+ let k=target.id,v=target.value
+ if(k==='oneGroup'&&v!=='multi')options.groups=v?[v]:[]
+ else if(['kind','status','size','minutes','maxNew'].includes(k))options[k]=['size','minutes','maxNew'].includes(k)?Number(v):v
+}
+const shortType=t=>({'Mise en situation':'Situations','Lois et repères':'Lois'}[t]||t)
 function custom(){
- const o=options,a=pool(o),tags=uniq(active().flatMap(c=>c.tags)).filter(t=>!categories.includes(t)||o.tags.includes(t)||t==='Lois et repères').sort(),nums=arr=>arr.map(n=>[n,n||'Sans limite'])
- let chips=(k,rows)=>rows.map(([id,n])=>choice(()=>{o[k]=toggled(o[k],id);render()},o[k].includes(id),e(n))).join('')
- return top('Sur mesure')+`${S.presets.length?'<div class="chips">'+S.presets.map((p,i)=>b(()=>{options=copy(p.config);render()},e(p.name),'bookmark','chip')+b(()=>{if(confirm('Supprimer ce raccourci ?'))change(()=>S.presets.splice(i,1))},'','x','tiny','aria-label="Supprimer"')).join('')+'</div>':''}
- <div class="shortcuts">${[['timer','Express',{size:5}],['rotate-ccw','Erreurs',{status:'weak',mode:'free'}],['bookmark','Hésitations',{status:'unsure'}],['flag','Dates',{contents:['Dates']}],['book-open','Lois',{tags:['Lois et repères']}],['list-checks','Situations',{contents:['Mise en situation']}],['layers','Acteurs',{contents:['Acteurs']}],['brain','Sigles',{contents:['Sigles']}],['sparkles','Inédites',{status:'new'}],['leaf','Libre',{mode:'free'}],['target','Examen',{mode:'exam',size:20}]].map(([icon,n,v])=>b(()=>{options={groups:[],tags:[],kind:'any',status:'any',size:10,minutes:0,shuffle:true,mode:'plan',maxNew:10,allTags:false,...v};render()},n,icon,'chip')).join('')}</div>
- <div id="conf" class="block">
- <h3>1 · Quoi réviser ?</h3>
- <details class="panel inspect"><summary>Groupes · ${o.groups.length||'Tous'}</summary><div class="chips">${chips('groups',pairGroups())}</div></details>
- ${contentMenu(o)}
+ const o=options,a=pool(o),all=active(),k=o.focus?'focus':o.mode
+ const tags=uniq([...o.tags,...all.flatMap(c=>c.tags)]).sort(),nums=arr=>arr.map(n=>[n,n||'Sans limite'])
+ const topics=pairGroups(),types=categories.filter(t=>all.some(c=>fits(c,t))||o.contents?.includes(t))
+ const modes=[['plan','Aujourd’hui','Échéances puis nouveautés. Met à jour le calendrier.','sprout'],['focus','Mes difficultés','Erreurs et hésitations. Une reprise ne décale pas la révision.','rotate-ccw'],['free','Libre','Toutes les cartes sélectionnées, sans modifier les échéances.','layers'],['exam','Examen blanc','Correction des QCM à la fin. Calendrier inchangé.','flag']]
+ const chips=(key,rows)=>rows.map(([id,n])=>choice(()=>{o[key]=toggled(o[key]||[],id);render()},o[key]?.includes(id),e(n))).join('')
+ const extra=[o.status!=='any'?names[o.status]:'',o.kind!=='any'?o.kind==='quiz'?'QCM':'Rappel libre':'',...o.tags,o.minutes?o.minutes+' min max.':'',o.mode==='plan'&&o.maxNew<10000?o.maxNew+' inédites max.':'',!o.shuffle?'Ordre fixe':''].filter(Boolean)
+ const presets=S.presets.map((p,i)=>b(()=>{options={...freshOptions(),...copy(p.config)};render(true)},e(p.name),'bookmark','chip')+b(()=>{if(confirm('Supprimer ce raccourci ?'))change(()=>S.presets.splice(i,1))},'','x','tiny','aria-label="Supprimer"')).join('')
+ return top('Ma séance')+`
+ <div id="conf" class="v4">
+ <section class="panel inspect"><h2>Mon objectif</h2>
+ <div class="goals">${modes.map(([id,title,desc,icon])=>choice(()=>{Object.assign(o,intent(id));render()},k===id,title,icon,'goal')).join('')}</div>
+ <small>${modes.find(x=>x[0]===k)?.[2]||''}</small></section>
+ <section class="panel inspect">
+ ${select('Politique sociale','oneGroup',[['','Toutes les politiques'],...(o.groups.length>1?[['multi',o.groups.length+' politiques sélectionnées']]:[]),...topics],o.groups.length>1?'multi':o.groups[0]||'')}
+ ${o.groups.length>1?'<small>'+o.groups.map(x=>e(gname(x))).join(' · ')+'</small>':''}
+ <h3>Contenu</h3><div class="pick">${choice(()=>{o.contents=[];render()},!o.contents?.length,'Tout')}${chips('contents',types.map(t=>[t,shortType(t)]))}</div>
+ <h3>Questions</h3><div class="pick">${[5,10,15,20].map(n=>choice(()=>{o.size=n;render()},o.size===n,n)).join('')}${![5,10,15,20].includes(o.size)?'<b>'+(o.size||'Toutes')+'</b>':''}</div>
+ </section>
+ <details id="expert" class="panel inspect wide"><summary>Affiner${extra.length?' · '+e(extra.join(' · ')):''}</summary>
+ <h3>Plusieurs politiques</h3><div class="chips">${choice(()=>{o.groups=[];render()},!o.groups.length,'Toutes')}${chips('groups',topics)}</div>
  ${select('État des cartes','status',Object.entries(names).filter(([x])=>!['off','all'].includes(x)),o.status)}
-<h3>2 · Comment ?</h3>
- ${select('Mode','mode',Object.entries(modeNames).slice(0,3),o.mode)}
- <small>${o.mode==='plan'?'Adapte les prochaines échéances. Les cartes dues passent en premier.':o.mode==='exam'?'Correction des QCM au bilan. Les éventuelles cartes personnelles en rappel libre restent autoévaluées. Calendrier inchangé.':'Entraînement sans modification du calendrier.'}</small>
- ${select('Exercice','kind',[['any','Tous'],...(active().some(c=>c.type==='recall')?[['recall','Rappel libre personnel']]:[]),['quiz','QCM']],o.kind)}
-<h3>3 · Combien de temps ?</h3>
- <div class="split">${select('Cartes max.','size',nums([3,5,10,15,20,30,50,100,0]),o.size)}${select('Durée cible (min)','minutes',nums([0,5,10,15,20,30,45,60]),o.minutes)}</div>
-<details id="expert" class="panel inspect"><summary>Options avancées</summary>
- <details class="panel inspect"><summary>Étiquettes · ${o.tags.length===1?e(o.tags[0]):o.tags.length||'Toutes'}</summary><div class="chips">${chips('tags',tags.map(t=>[t,t]))}${choice(()=>{o.allTags=!o.allTags;render()},o.allTags,'Exiger toutes les étiquettes','check-check')}</div></details>
- ${o.mode==='plan'?select('Nouveautés max.','maxNew',[0,3,5,10,20,50,10000].map(n=>[n,n===10000?'Sans limite':n]),o.maxNew):'<input id="maxNew" type="hidden" value="10">'}
-</details>
- </div><div class="row">${choice(()=>{o.shuffle=!o.shuffle;render()},o.shuffle,'Mélanger','repeat-2')}${b(()=>{let name=prompt('Nom de cette sélection');if(name?.trim())change(()=>S.presets.push({name:name.trim(),config:copy(o)}))},'Mémoriser','bookmark')}</div>
-<div class="launch">
- <small>${a.length?'Environ '+Math.ceil(a.length*.6)+' min · '+a.filter(ready).length+' à échéance':'Aucune carte. Élargis les filtres ou augmente le plafond des nouveautés.'}</small>
- ${cta(()=>start(a,o.mode,o.minutes),'Commencer · '+a.length+' cartes','play',!a.length)}
-</div>
- ${b(()=>{options={groups:[],tags:[],kind:'any',status:'any',size:10,minutes:0,shuffle:true,mode:'plan',maxNew:10,allTags:false};render()},'Effacer les filtres','rotate-ccw')}`
+ ${select('Exercice','kind',[['any','Tous'],['recall','Rappel libre personnel'],['quiz','QCM']],o.kind)}
+ <div class="split">${select('Questions max.','size',nums([3,5,10,15,20,30,50,100,0]),o.size)}${select('Durée cible (min)','minutes',nums([0,5,10,15,20,30,45,60]),o.minutes)}</div>
+ ${o.mode==='plan'?select('Nouveautés max.','maxNew',[0,3,5,10,20,50,10000].map(n=>[n,n===10000?'Sans limite':n]),o.maxNew):''}
+ <details><summary>Étiquettes</summary><div class="chips">${chips('tags',tags.map(t=>[t,t]))}${choice(()=>{o.allTags=!o.allTags;render()},o.allTags,'Exiger toutes les étiquettes','check-check')}</div></details>
+ ${choice(()=>{o.shuffle=!o.shuffle;render()},o.shuffle,'Mélanger','repeat-2')}</details></div>
+ <div class="row">${b(()=>{let name=prompt('Nom de cette sélection');if(name?.trim())change(()=>S.presets.push({name:name.trim(),config:copy(o)}))},'Mémoriser','bookmark')}${b(()=>{options=freshOptions();render(true)},'Réinitialiser','rotate-ccw')}</div>
+ ${presets?'<div class="chips">'+presets+'</div>':''}
+ <div class="launch" aria-live="polite">
+ ${a.length?'<small>≈ '+Math.ceil(a.length*.6)+' min · '+(o.mode==='plan'?a.filter(ready).length+' à échéance · '+a.filter(c=>!due(c)).length+' à découvrir':modes.find(x=>x[0]===k)?.[1])+'</small>'+cta(()=>start(a,o.mode,o.minutes),'Commencer · '+a.length+' question'+(a.length>1?'s':''),'play'):
+ '<small>'+(o.focus?'Aucune difficulté dans cette sélection.':o.mode==='plan'?'Aucune échéance ou nouveauté disponible avec ces filtres.':'Aucun exercice correspondant.')+'</small>'+b(()=>{Object.assign(o,intent('free'),{status:'any',tags:[],kind:'any'});if(!pool(o).length)o.contents=[];render()},'Élargir en mode libre','layers','cta')}
+ </div>`
 }
 
 const need=(v,t)=>{if(!v)throw Error(t)},str=s=>typeof s==='string'&&s.trim(),validID=s=>str(s)&&/^[A-Za-z0-9._-]{1,140}$/.test(s)&&!(s in Object.prototype)
@@ -552,12 +552,13 @@ function validateShelf(x){
 function validateStore(x){
  need(x?.version===1&&Array.isArray(x.events)&&Array.isArray(x.presets)&&Array.isArray(x.fav)&&Array.isArray(x.off)&&x.marks&&x.prefs&&[3,5,10,15,20,30,50].includes(x.prefs.goal),'Sauvegarde incomplète')
  validate(x.book)
+ if(x.readNotices!=null)need(Array.isArray(x.readNotices)&&x.readNotices.every(validID),'Lectures illisibles')
  if(x.guidePins!=null)need(Array.isArray(x.guidePins)&&x.guidePins.every(validID),'Favoris du recueil illisibles')
  x.shelf??={docs:[],meta:{},size:17}
  validateShelf(x.shelf)
  let a=new Map(x.book.cards.map(c=>[c.id,c]))
  for(let m of Object.values(x.marks))need(m&&Array.isArray(m.days)&&Number.isFinite(Date.parse(m.fs?.due))&&Number.isFinite(Date.parse(m.fs?.last_review))&&Number.isFinite(m.fs.stability),'Calendrier illisible')
- for(let p of x.presets)need((p.config?.contents==null||Array.isArray(p.config.contents)&&p.config.contents.every(t=>categories.includes(t)))&&str(p.name)&&Array.isArray(p.config?.groups)&&Array.isArray(p.config.tags)&&Number.isFinite(p.config.size)&&['plan','exam','free'].includes(p.config.mode),'Sélection illisible')
+ for(let p of x.presets)need((p.config?.contents==null||Array.isArray(p.config.contents)&&p.config.contents.every(t=>categories.includes(t)))&&str(p.name)&&Array.isArray(p.config?.groups)&&Array.isArray(p.config.tags)&&Number.isFinite(p.config.size)&&['plan','exam','free','retry'].includes(p.config.mode),'Sélection illisible')
  for(let v of x.events)need(a.has(v.card)&&Number.isFinite(v.t)&&Number.isFinite(v.ms),'Historique illisible')
  let s=x.session;if(!s)return
  need(Array.isArray(s.queue)&&s.queue.length&&s.queue.every(id=>a.has(id))&&Array.isArray(s.sel)&&Array.isArray(s.history)&&s.history.length<=s.queue.length&&s.history.every((h,i)=>h.card===s.queue[i]&&Array.isArray(h.sel))&&s.end===(s.history.length===s.queue.length)&&Object.hasOwn(modeNames,s.mode)&&Number.isFinite(s.minutes),'Séance illisible')
@@ -607,33 +608,107 @@ function preview(raw){
 function settings(){return top('Mes réglages','arrow-left',()=>goto('home'))+`<div class="panel inspect block">${select('Objectif quotidien et taille de séance','goal',[3,5,10,15,20,30,50].map(n=>[n,n+' cartes']),S.prefs.goal)}
  ${field('Date d’examen','exam',S.prefs.exam,'date')}<label class="inline"><input type="checkbox" id="dark" ${S.prefs.dark?'checked':''}>Clairière de nuit</label><label class="inline"><input type="checkbox" id="motion" ${S.prefs.motion?'checked':''}>Animations</label><label class="inline"><input id="sound" type="checkbox" ${S.prefs.sound?'checked':''}>Sons doux</label><label class="inline"><input id="buzz" type="checkbox" ${S.prefs.buzz?'checked':''}>Vibrations si disponibles</label>
  ${cta(()=>{S.prefs={sound:$('#sound').checked,buzz:$('#buzz').checked,goal:+val('goal'),dark:$('#dark').checked,motion:$('#motion').checked,exam:val('exam')};goto('home')},'Enregistrer','check')}</div>
- ${b(()=>goto('io'),'Importer et sauvegarder','download','cta alt')}<small>Déclic · Clairière 3.0 · Données locales. Exporte régulièrement ta sauvegarde. Recueil DEES du 25 décembre 2026. Les notices renvoient à la rubrique ou à la bibliographie de la page. Vérifie les évolutions du droit avant un devoir ou une intervention.</small>
+ ${b(()=>goto('io'),'Importer et sauvegarder','download','cta alt')}<small>Déclic · Clairière 4.0 · Données locales. Exporte régulièrement ta sauvegarde. Recueil DEES du 25 décembre 2026. Les notices renvoient à la rubrique ou à la bibliographie de la page. Vérifie les évolutions du droit avant un devoir ou une intervention.</small>
  ${b(storageInfo,'Stockage et mises à jour','layers')}<p id="offline" class="note">${location.protocol==='file:'?'Fichier autonome. Utilise la version hébergée pour installer Déclic.':offline}</p>`}
-function grove(){
- const rows=originals.map(d=>({...d,cards:active().filter(c=>c.groupIds.includes(d.id))}))
- const levels=['Graine','Germination','Premières feuilles','Pousse','Jeune plant','Arbuste','Arbre','Floraison']
- function progress(cs){
-  const recalls=cs,solid=cs.filter(c=>state(c)==='solid').length
-  const started=cs.some(c=>S.marks[c.id])
-  let step=!started?0:!solid?1:Math.min(7,2+Math.floor(6*solid/(recalls.length||1)))
-  return {step,solid,total:recalls.length}
- }
- function drill(g,t){
-  options={groups:[g],contents:[t],tags:[],kind:'any',status:'any',size:10,minutes:0,shuffle:true,mode:'plan',maxNew:10,allTags:false};goto('custom')
- }
- const selected=rows.filter(d=>!statGroup||statGroup===d.id)
- if(!selected.length)return ''
- return '<section class="panel inspect grove"><h2>Ma clairière</h2><p>Choisis un arbre pour cibler un thème. Une première révision fait germer la graine. Les réussites consolidées dans la durée font grandir l’arbre.</p><div class="trees">'+rows.map((d,i)=>{
- let {step,solid,total}=progress(d.cards)
- return b(()=>{statGroup=statGroup===d.id?'':d.id;render()},sprite(4,step)+'<strong>'+String(i+1).padStart(2,'0')+'</strong><span>'+['Étrangers','Logement','Enfance','Justice','Majeurs','Insertion','Santé','Ville','Budget','Addictions','Inclusion','Handicap','Psychiatrie','Autonomie','Violences','Famille'][i]+'</span><small>'+solid+'/'+total+'</small>','',statGroup===d.id?'chosen':'','aria-label="'+e(d.title+' · '+levels[step]+' · '+solid+' consolidées sur '+total)+'"')
- }).join('')+'</div><small>Cartes consolidées / cartes actives. Les exercices du recueil comptent dans la pousse.</small></section>'+
- '<details class="panel inspect matrix" '+(statGroup?'open':'')+'><summary>Maîtrise par thème et contenu</summary><p>Choisis une case pour préparer une séance. Chaque case indique les cartes consolidées sur le total.</p><div class="tableScroll"><table><thead><tr><th>Thème</th>'+categories.slice(0,-1).map(t=>'<th>'+labelFor(t)+'</th>').join('')+'</tr></thead><tbody>'+selected.map(d=>'<tr><th>'+e(d.title)+'</th>'+categories.slice(0,-1).map(t=>{
- const cs=d.cards.filter(c=>content(c)===t)
- if(!cs.length)return '<td>—</td>'
- let {total,solid}=progress(cs),text=total?solid+'/'+total:'QCM '+cs.filter(c=>S.marks[c.id]?.ok).length+'/'+cs.length
- return '<td>'+b(()=>drill(d.id,t),text,'',cs.some(c=>state(c)==='weak')?'fragile':solid?'learned':'','aria-label="'+e(d.title+' · '+labelFor(t)+' · '+text)+'"')+'</td>'
- }).join('')+'</tr>').join('')+'</tbody></table></div><small>Les cases orange signalent au moins une erreur à reprendre.</small></details>'
+function growth(cs){
+ const total=cs.length,solid=cs.filter(c=>state(c)==='solid').length
+ const studied=cs.filter(c=>S.marks[c.id]).length
+ const sure=cs.filter(c=>['quiz','work','solid'].includes(state(c))).length
+ const step=!studied?0:!sure?1:!solid?Math.min(3,2+Math.floor(2*sure/total)):solid===total?7:4+Math.floor(3*solid/total)
+ return {step,studied,solid,total}
 }
+function grove(){
+ const all=active(),levels=['Graine','Germination','Premières feuilles','Pousse','Jeune plant','Arbuste','Arbre','Floraison']
+ const rows=originals.map(d=>({...d,cards:all.filter(c=>c.groupIds.includes(d.id))}))
+ return '<details class="panel inspect"><summary>Ma clairière · 16 politiques</summary><p>Une première révision fait germer la graine. Les réponses sûres font apparaître les feuilles. Les révisions espacées font grandir l’arbre.</p><div class="trees">'+rows.map((d,i)=>{
+ const {step,solid,total,studied}=growth(d.cards)
+ return b(()=>{statGroup=statGroup===d.id?'':d.id;render(true)},sprite(4,step)+'<strong>'+['Étrangers','Logement','Enfance','Justice','Majeurs','Insertion','Santé','Ville','Budget','Addictions','Inclusion','Handicap','Psychiatrie','Autonomie','Violences','Famille'][i]+'</strong><small>'+studied+'/'+total+'</small>','',statGroup===d.id?'chosen':'','aria-label="'+e(d.title+' · '+levels[step]+' · '+studied+' étudiées · '+solid+' consolidées sur '+total)+'"')
+ }).join('')+'</div><small>Exercices étudiés / actifs. Touche un arbre pour explorer ses résultats.</small></details>'
+}
+function scoreBar(cs){
+ const parts=[['solid'],['quiz','work'],['unsure'],['weak']]
+ return '<div class="memorybar" aria-hidden="true">'+parts.map(states=>'<i style="width:'+100*cs.filter(c=>states.includes(state(c))).length/(cs.length||1)+'%"></i>').join('')+'</div>'
+}
+function drillRows(a){
+ return categories.map(t=>{
+  const cs=a.filter(c=>content(c)===t)
+  if(!cs.length)return ''
+  const {studied,total,solid}=growth(cs),w=cs.filter(fragile).length
+  return b(()=>prepare(w?'focus':cs.some(c=>ready(c)||!due(c))?'plan':'free',statGroup,t),'<span>'+e(shortType(t))+scoreBar(cs)+'<small>'+studied+'/'+total+' étudiées · '+solid+' consolidées · '+w+' fragiles</small></span>'+ico('chevron-right'),'','statrow')
+ }).join('')
+}
+function historyPage(sessions,offset=0,full=null){
+ dialog('Journal des séances',()=>(full?b(()=>historyPage(insights(full).sessions),'Tout l’historique','book-open','chip'):'')+sessions.slice(offset,offset+8).map(s=>{
+ const mistakes=[...s.errors].map(get).filter(Boolean)
+ return '<div class="panel inspect"><small>'+e(human(s.t))+' · '+e(modeNames[s.mode]||'Séance')+'</small><h3>'+s.ok+' / '+s.n+' réussies</h3><small>'+s.doubts+' avec hésitation</small>'+(mistakes.length?b(()=>start(mix(mistakes),'retry'),'Retravailler · '+mistakes.length,'rotate-ccw','chip'):'')+'</div>'
+ }).join('')+'<div class="row">'+(offset?b(()=>historyPage(sessions,offset-8,full),'Plus récentes'):'')+(offset+8<sessions.length?b(()=>historyPage(sessions,offset+8,full),'Plus anciennes'):'')+'</div>')
+}
+function confusionCards(records){
+ return records.flatMap(([id,rev,sel,n])=>{
+  const c=get(id)
+  if(!c||c.revision!==rev||c.type!=='single')return []
+  const right=c.options.find(o=>c.correctOptionIds.includes(o.id)),wrong=c.options.find(o=>o.id===sel)
+  if(!right||!wrong||right===wrong)return []
+  return ['<details><summary>'+e(wrong.text)+' au lieu de '+e(right.text)+' · '+n+' fois</summary><p>'+e(c.prompt)+'</p><p><b>'+e(right.text)+'</b> · '+e(right.explanation||c.explanation)+'</p>'+(wrong.explanation?'<p>'+e(wrong.text)+' · '+e(wrong.explanation)+'</p>':'')+source(c)+b(()=>start([c],'retry'),'Réessayer','rotate-ccw','chip')+'</details>']
+ }).slice(0,5).join('')
+}
+function stats(){
+ const a=active().filter(c=>!statGroup||c.groupIds.includes(statGroup)),ids=new Set(a.map(c=>c.id)),nb=k=>a.filter(c=>matches(c,k)).length
+ const all=S.events.filter(x=>ids.has(x.card))
+ const days=Array.from({length:period},(_,i)=>{let d=new Date();d.setHours(0,0,0,0);d.setDate(d.getDate()+i-period+1);return d})
+ const from=+days[0],log=all.filter(x=>x.t>=from),report=insights(all,from)
+ const byDay=new Map(days.map(d=>[day(d),[]]))
+ for(const v of log)byDay.get(day(v.t))?.push(v)
+ const daysActive=[...byDay.values()].filter(r=>r.length).length,peak=Math.max(1,...Array.from(byDay.values(),r=>r.length))
+ const activity=days.map(d=>{
+  const vs=byDay.get(day(d)),n=vs.length,ok=vs.filter(x=>x.ok).length
+  return b(()=>dialog(d.toLocaleDateString('fr-FR',{weekday:'long',day:'numeric',month:'long'}),()=>'<p>'+n+' réponses · '+ok+' correctes</p><p>'+vs.filter(x=>x.doubt).length+' réussies avec hésitation</p><p>'+vs.filter(x=>x.mode==='plan').length+' en révision espacée</p>'),'<small>'+d.getDate()+'</small><i style="height:'+(n?6+32*n/peak:2)+'px"></i><b>'+n+'</b>','','daycell'+(n?' trained':''),'aria-label="'+e(day(d)+' · '+n+' réponses')+'"')
+ }).join('')
+ const {studied,solid,total,step}=growth(a),weak=a.filter(fragile),dues=a.filter(ready),fresh=nb('new')
+ const next=dues.length?'plan':weak.length?'focus':fresh?'plan':'free'
+ const count=Math.min(5,dues.length||weak.length||fresh||total)
+ const hint=dues.length?'Vérifie ce qui reste après une pause.':weak.length?'Reprends tes erreurs et tes hésitations sans déplacer les échéances.':fresh?'Découvre de nouvelles notions.':'Tu es à jour. Tu peux t’entraîner librement.'
+ const confusions=confusionCards(report.confusions)
+ const previous=all.filter(x=>x.t<from&&x.t>=+new Date(days[0].getFullYear(),days[0].getMonth(),days[0].getDate()-period))
+ const rate=rows=>rows.length?Math.round(100*rows.filter(x=>x.ok&&!x.doubt).length/rows.length)+' %':'—'
+ const planned=log.filter(x=>x.mode==='plan'),old=previous.filter(x=>x.mode==='plan')
+ const label=report.recovered.size?report.recovered.size+(report.recovered.size===1?' difficulté surmontée':' difficultés surmontées'):daysActive?daysActive+(daysActive===1?' jour de pratique':' jours de pratique'):'Ta première étape'
+ const readings=new Set(S.readNotices||[]),notices=guide.entries.filter(x=>!statGroup||x.theme===statGroup)
+ const archive=new Set(S.previousEdition||[])
+ const d=S.prefs.exam?Math.round((Date.parse(S.prefs.exam)-Date.parse(day()))/86400000):-1
+ const awards=[['sprout','Premier pas',all.length>0],['flower-2','10 étudiées',studied>=10],['trophy','7 jours',uniq(all.map(x=>x.day)).length>=7],['leaf','Mémoire durable',solid>0]]
+ return top('Mes progrès')+`
+ <div class="scope">${select('Politique sociale','statGroup',[['','Toutes les politiques'],...pairGroups()],statGroup)}
+ <div class="pick">${[7,30].map(n=>choice(()=>{period=n;render()},period===n,n+' jours')).join('')}</div></div>
+ <div class="v4">
+ <div class="stack4"><section class="panel inspect rhythm">
+ <small>Activité · ${period} derniers jours</small><h2>${label}</h2>
+ <div class="days d${period}">${activity}</div>
+ <small>${log.length} réponse${log.length===1?'':'s'} · ${daysActive} j de pratique · ${Math.round(log.reduce((t,v)=>t+v.ms,0)/60000)} min estimées</small>
+ ${report.recovered.size?'<p>Tu as retrouvé ces réponses sans hésiter au moins 24 h après une erreur ou un doute.</p>':''}
+ ${report.solid.size?'<p>'+report.solid.size+(report.solid.size===1?' carte consolidée sur la période.</p>':' cartes consolidées sur la période.</p>'):''}
+ ${report.delayed?'<p><b>'+report.sure+' / '+report.delayed+'</b> réussies sans hésitation après au moins 24 h.</p>':''}
+ <small>${planned.length?"Réponses sûres en révision espacée · "+rate(planned)+" sur "+planned.length+" essais":"Les révisions espacées alimentent le suivi de mémoire."}${old.length?' · période précédente '+rate(old)+' sur '+old.length+' essais':''}</small>
+ ${report.sessions.length?b(()=>historyPage(report.sessions,0,log.length<all.length?all:null),'Journal · '+report.sessions.length+(report.sessions.length===1?' séance':' séances'),'book-open','chip'):all.length?b(()=>historyPage(insights(all).sessions),'Journal des séances','book-open','chip'):''}
+ </section>
+ <section class="panel inspect next4"><div class="row"><h2>Prochaine étape</h2>${sprite(4,step)}</div>
+ <b>${dues.length} à échéance · ${weak.length} fragiles</b><p>${hint}</p>
+ ${count?cta(()=>prepare(next,statGroup,'',count),(next==='focus'?'Reprendre':next==='free'?'Entraînement libre':'Réviser')+' · '+count):''}</section>
+ </div><div class="stack4">
+ <section class="panel inspect"><h2>Ma mémoire</h2><small>État actuel · ${studied} / ${total} étudiées en révision espacée</small>${scoreBar(a)}
+ ${[['solid','Consolidées'],['quiz','Réussies à confirmer'],['unsure','Avec hésitation'],['weak','À renforcer'],['new','À découvrir']].map(([key,title],i)=>b(()=>goList(key==='quiz'?'confirmed':key,statGroup),'<i class="swatch s'+i+'"></i><span>'+title+'</span><b>'+(key==='quiz'?nb('quiz')+nb('work'):nb(key))+'</b>'+ico('chevron-right'),'','statrow')).join('')}
+ <details><summary>Comment progresser ?</summary><p>Après la découverte, réussis sans hésiter sur deux jours distincts, dont un au moins sept jours après la découverte. Une erreur ou une hésitation interrompt la série.</p><small>Seules les révisions espacées modifient ces états. Les autres séances comptent dans ton activité. Un QCM réussi reste à confirmer sans aide.</small></details></section>  ${notices.length?b(()=>openGuide(statGroup),'<span>Mes lectures<small>'+notices.filter(x=>readings.has(x.id)).length+' / '+notices.length+' notices marquées comme lues</small></span>','book-open','panel reading4'):''}
+</div>
+ </div>
+ ${confusions?'<section class="panel inspect"><h2>Confusions répétées</h2><small>Choix observés au moins deux fois sur la période.</small>'+confusions+'</section>':''}
+ <section class="panel inspect"><h2>Par compétence</h2><small>Choisis une compétence pour la retravailler.</small><div class="skills4">${drillRows(a)}</div></section>
+ ${grove()}
+ <details class="panel inspect"><summary>La semaine à venir · ${nb('due')} dues maintenant</summary><div class="week">${Array.from({length:7},(_,i)=>{let t=new Date();t.setDate(t.getDate()+i);let n=a.filter(c=>due(c)&&(i?day(due(c))===day(t):day(due(c))<=day(t))).length;return '<div><b>'+n+'</b><i style="height:'+Math.min(58,3+n*5)+'px"></i><small>'+t.toLocaleDateString('fr-FR',{weekday:'short'})+'</small></div>'}).join('')}</div>
+ ${d>=0?'<p>'+(d?'J − '+d+' · Environ '+Math.ceil(fresh/d)+' nouveautés par jour pour découvrir le reste.':'Examen aujourd’hui · privilégie une reprise courte.')+'</p>':''}</details>
+ <section class="panel inspect"><h2>Mon herbier</h2><div class="row badges">${awards.map(([k,t,u])=>'<div class="'+(u?'won':'')+'">'+ico(k)+'<small>'+t+'</small>'+(u?'✓':'·')+'</div>').join('')}</div></section>
+ ${archive.size?'<details class="panel inspect"><summary>Ancienne édition</summary><p>'+S.events.filter(v=>archive.has(v.card)).length+' réponses conservées hors des résultats actuels.</p>'+b(()=>goList('off'),'Voir les archives','layers')+'</details>':''}`
+}
+
 function storageInfo(){
  const count=S.shelf.docs.length
  dialog('Stockage local',()=>'<p>'+count+' fiches personnelles · '+items().length+' cartes</p><p id="usage">Estimation en cours…</p><small>Les fichiers restent dans ce navigateur. Fais une sauvegarde avant de changer d’appareil ou de vider les données.</small>'+cta(backup,'Sauvegarde complète','download')+b(()=>{navigator.serviceWorker?.getRegistration().then(r=>r?.update()).then(()=>toast('Vérification lancée. Rouvre Déclic après le téléchargement.')).catch(()=>toast('Connexion requise.'))},'Vérifier les mises à jour','rotate-cw'))
@@ -641,24 +716,7 @@ function storageInfo(){
  if(!navigator.storage?.estimate)$('#usage').textContent='Estimation indisponible.'
 }
 
-function stats(){
- let a=active().filter(c=>!statGroup||c.groupIds.includes(statGroup)),ids=new Set(a.map(c=>c.id)),nb=k=>a.filter(c=>matches(c,k)).length
- let log=S.events.filter(x=>ids.has(x.card)&&(!period||x.t>=stamp()-period*86400000)),ev=log.filter(x=>x.mode==='plan'),re=log.filter(x=>x.mode==='retry'),done=a.length-nb('new'),days=uniq(ev.map(x=>x.day)).length
- const rate=(label,r)=>`<div class="row"><span>${label}</span><b>${r.length?r.filter(x=>x.ok).length+' / '+r.length:'—'}</b></div>`
- let d=S.prefs.exam?Math.round((Date.parse(S.prefs.exam)-Date.parse(day()))/86400000):-1
- let awards=[['sprout','Premiers pas',S.events.length>=1],['flower-2','10 cartes',Object.keys(S.marks).length>=10],['trophy','7 jours',uniq(S.events.map(x=>x.day)).length>=7]]
- return top('Mes progrès')+`${select('Groupe','statGroup',[['','Tous les groupes'],...pairGroups()],statGroup)}
- <div class="panel score">${meter(done,a.length,Math.round(done*100/(a.length||1))+'%')}<div><h3>${done} / ${a.length} étudiées</h3><p>${nb('due')} à échéance</p><p>${nb('new')} à découvrir</p></div></div>
- ${nb('weak')?cta(()=>start(a.filter(c=>state(c)==='weak'),'retry'),'Revoir mes difficultés ('+nb('weak')+')','rotate-ccw'):''}
- <div class="panel inspect">${['weak','unsure','solid','quiz','work','new','due'].map(k=>b(()=>goList(k,statGroup),`<span>${names[k]}</span><b>${nb(k)}</b>${ico('chevron-right')}`,'','statrow')).join('')}</div>
- <small>En révision espacée, une carte est consolidée après deux réussites sûres à des jours distincts après la découverte, dont une à au moins sept jours, sans erreur ni hésitation intermédiaire. Réussir un QCM ne garantit pas un rappel sans aide.</small>
- ${S.previousEdition?.length?'<details class="panel inspect"><summary>Ancienne édition · historique conservé</summary><p>'+S.events.filter(v=>S.previousEdition.includes(v.card)).length+' réponses conservées. Les anciennes cartes sont archivées. Les nouveaux exercices commencent avec leur propre calendrier.</p>'+b(()=>goList('off'),'Voir les archives','layers')+'</details>':''}
- ${grove()}<h2>Mes résultats</h2><div class="chips">${[7,30,0].map(n=>choice(()=>{period=n;render()},period===n,n?n+' jours':'Tout')).join('')}</div>
- <div class="panel inspect block">${rate('Sans hésitation',ev.map(v=>({...v,ok:v.ok&&!v.doubt})))}${ev.some(v=>v.type==='recall')?rate('Rappel libre',ev.filter(v=>v.type==='recall')):''}${rate('QCM',ev.filter(v=>v.type!=='recall'))}${rate('Réussite après 24 h',ev.filter(v=>v.prior&&v.t-v.prior>=86400000))}${rate('Reprises',re)}${rate('Examens blancs',log.filter(v=>v.mode==='exam'))}${rate('Séances libres',log.filter(v=>v.mode==='free'))}<small>Réussites / essais · ${days} jours en révision espacée · ${ev.filter(x=>x.aid).length} indices · ${Math.round(log.reduce((t,v)=>t+v.ms,0)/60000)} min estimées</small></div>
- <h2>La semaine à venir</h2><div class="panel inspect week">${Array.from({length:7},(_,i)=>{let t=new Date();t.setDate(t.getDate()+i);let n=a.filter(c=>due(c)&&(i?day(due(c))===day(t):day(due(c))<=day(t))).length;return `<div><b>${n}</b><i style="height:${Math.min(58,3+n*5)}px"></i><small>${t.toLocaleDateString('fr-FR',{weekday:'short'})}</small></div>`}).join('')}</div>
- ${d>=0?'<p class="note">'+(d?'J − '+d+' · Prévoir environ '+Math.ceil(nb('new')/d)+' nouvelles cartes par jour pour découvrir le reste, en plus des révisions.':'Examen aujourd’hui · privilégie une reprise courte.')+'</p>':''}
- <h2>Mon herbier</h2><div class="row badges">${awards.map(([k,t,u])=>`<div class="${u?'won':''}">${ico(k)}<small>${t}</small>${u?'✓':'·'}</div>`).join('')}</div>`
-}
+
 document.addEventListener('change',ev=>{if(ev.target.id==='statGroup'){statGroup=val('statGroup');render()}})
 // Recueil. Only identifiers and preferences belong in the learner's state.
 const entries=new Map(guide.entries.map(x=>[x.id,x]))
@@ -672,7 +730,7 @@ function openGuide(target=''){
  policy=target;section=lookup='';stars=false;visible=14;goto('guidePage')
 }
 function guideLink(){
- return b(()=>openGuide(),sprite(6,4)+'<div>Le recueil · v3.0.1<small>1 000 notices · 16 politiques</small></div>'+ico('chevron-right'),'','panel summary guideLink')
+ return b(()=>openGuide(),sprite(6,4)+'<div>Le recueil · v4.0<small>1 000 notices · 16 politiques</small></div>'+ico('chevron-right'),'','panel summary guideLink')
 }
 function guidePage(){
  return top('Le recueil','arrow-left',()=>goto('home'))+
@@ -690,20 +748,20 @@ function guideResults(){
   rows.sort((a,b)=>rank(a)-rank(b))
  }else if(!policy&&!stars&&!section){
   // Keep the first view short and scannable.
-  return '<div class="row">'+choice(togglePins,false,'Favoris · '+pins.length,'bookmark')+b(()=>launchGuide(),'Défi express','play','chip selected')+'</div>'+
+  return '<div class="row">'+choice(togglePins,false,'Favoris · '+pins.length,'bookmark')+b(()=>launchGuide(),'Défi libre','play','chip selected')+'</div>'+
   '<div class="guideGrid">'+guide.themes.map((v,i)=>b(()=>openGuide(v.id),sprite(0,i)+'<strong>'+e(v.name)+'</strong><small>'+guide.entries.filter(x=>x.theme===v.id).length+' notices</small>','','cover panel')).join('')+'</div>'
  }else rows.sort((a,b)=>a.type-b.type||a.theme.localeCompare(b.theme)||(a.type===0||a.type===5?0:a.title.localeCompare(b.title,'fr')))
  const p=policies.get(policy),ids=new Set(rows.map(x=>x.id))
  const cards=active().filter(c=>ids.has(guideCards.get(c.id)))
  const memo=p&&!lookup&&!stars?'<details class="panel inspect"><summary>À distinguer · '+e(p.name)+'</summary><p>'+e(p.memo)+'</p><h3>Exemple de terrain</h3><p>'+e(p.example)+'</p></details>':''
  return '<div class="row"><strong role="status">'+rows.length+' notice'+(rows.length===1?'':'s')+'</strong>'+choice(togglePins,stars,'Favoris · '+pins.length,'bookmark')+'</div>'+memo+
- (cards.length?cta(()=>launchGuide(cards),'Réviser la sélection · '+Math.min(cards.length,S.prefs.goal),'play'):rows.length?'<small>Lecture seule pour cette sélection. Aucun exercice associé disponible.</small>':'<p>Aucun résultat. Essaie un autre terme ou retire un filtre.</p>')+
+ (cards.length?cta(()=>launchGuide(cards),'Séance libre · '+Math.min(cards.length,S.prefs.goal),'play'):rows.length?'<small>Lecture seule pour cette sélection. Aucun exercice associé disponible.</small>':'<p>Aucun résultat. Essaie un autre terme ou retire un filtre.</p>')+
  b(()=>openGuide(),'Réinitialiser les filtres','rotate-ccw')+
  rows.slice(0,visible).map(x=>notice(x,pins.includes(x.id))).join('')+
  (rows.length>visible?b(()=>{visible+=14;updateGuide()},'Afficher la suite','chevron-right','cta alt'):'')
 }
 function launchGuide(cards=active().filter(c=>noticeOf(c))){
- start(prioritize(cards,true).slice(0,S.prefs.goal))
+ start(choose(cards,S.prefs.goal),'free')
 }
 function togglePins(){stars=!stars;visible=14;updateGuide()}
 function updateGuide(){
@@ -725,6 +783,7 @@ function notice(x,pinned){
  (!policy?'<small>'+e(policies.get(x.theme).name)+'</small>':'')+
  (x.date?pill('flag',e(x.date)+(x.kind?' · '+e(x.kind):'')):'')+'<h2>'+e(x.title)+'</h2>'+
  (x.expanded?'<strong>'+e(x.expanded)+'</strong>':'')+'<p>'+e(x.text)+'</p>'+linksFor(x)+
+ choice(()=>{S.readNotices=toggled(S.readNotices||[],x.id);save();updateGuide()},S.readNotices?.includes(x.id),S.readNotices?.includes(x.id)?'Notice lue':'Marquer comme lue','check')+
  b(()=>{returnY=scrollY;readerOrigin='guidePage';readDoc(x.theme,x.page-policies.get(x.theme).start)},'Lire la fiche · p. '+x.page,'book-open')+'</article>'
 }
 document.addEventListener('input',ev=>{
