@@ -156,3 +156,44 @@ console.log('16 fiches, 142 pages et références OK')
  assert.equal(insights([base,{...base,t:now+day,ok:true,doubt:true}]).recovered.size,0)
  console.log('V4 · 100 tirages, échéances, plafonds, confusions et progrès différés OK')
 }
+
+{
+ const {makeBook,upgradeGuided}=require('./guided.cjs')
+ const {withRecall,formatMatches,recallSummary}=require('./recall.cjs')
+ const guide=require('./recueil.json'),families=require('./recall.json')
+ const base=withRecall(makeBook(guide),guide,families)
+ const flash=base.cards.filter(c=>c.type==='recall')
+ assert.equal(base.cards.length,1481)
+ assert.equal(new Set(base.cards.map(c=>c.id)).size,1481)
+ assert.equal(flash.filter(c=>c.direction==='explain').length,760)
+ assert.equal(flash.filter(c=>c.direction==='identify').length,147)
+ assert.equal(flash.reduce((n,c)=>n+c.groupIds.length,0),1222)
+ assert.equal(base.cards.filter(c=>formatMatches(c,'any',true)).length,574)
+ assert.equal(base.cards.filter(c=>formatMatches(c,'identify',false)).length,147)
+ const entries=new Map(guide.entries.map(x=>[x.id,x]))
+ for(const c of flash){
+  assert(c.sourceIds.length&&c.sourceIds.every(id=>base.sources.some(s=>s.id===id)))
+  for(const id of c.noticeIds){
+   const x=entries.get(id)
+   assert(c.groupIds.includes(x.theme))
+   if(c.direction==='explain')assert.equal(c.answer,x.text)
+   else {assert(c.prompt.endsWith(x.text));assert.equal(c.answer,[x.date,x.title].filter(Boolean).join(' · '))}
+  }
+ }
+ const old=makeBook(guide),id=old.cards[0].id
+ const s={book:old,catalogEdition:3,previousEdition:['archived'],marks:{[id]:{ok:true}},events:[{card:id}],off:['archived'],session:{queue:[id]},fav:[id]}
+ old.cards[0].prompt='Mon adaptation'
+ const {book:ignored,catalogEdition,...rest}=structuredClone(s)
+ assert(upgradeGuided(s,base,{}))
+ assert.equal(s.book.cards.length,1481)
+ assert.equal(s.book.cards[0].prompt,'Mon adaptation')
+ for(const k of Object.keys(rest))assert.deepEqual(s[k],rest[k])
+ assert(!upgradeGuided(s,base,{}))
+ const {draw}=require('./learning.cjs')
+ const sample=draw(base.cards,{size:20})
+ assert.equal(new Set(sample.map(c=>c.family)).size,20)
+ assert.equal(new Set(sample.map(c=>c.direction||'quiz')).size,3)
+ const log=[{ok:false},{ok:true,doubt:true},{ok:true}].map(h=>({...h,type:'recall',direction:'identify'}))
+ assert.deepEqual(recallSummary(log),{identify:[1,1,1],explain:[0,0,0]})
+ console.log('Rappel actif · contenu, tirage, statistiques et migration 4.0 OK')
+}

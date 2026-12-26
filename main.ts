@@ -2,7 +2,10 @@ import {draw,insights} from './learning.cjs'
 import {fsrs,createEmptyCard,Rating} from 'ts-fsrs'
 import guide from './recueil.json'
 import {makeBook,upgradeGuided} from './guided.cjs'
-const base=makeBook(guide)
+import families from './recall.json'
+import {withRecall,formatMatches,recallSummary} from './recall.cjs'
+const base=withRecall(makeBook(guide),guide,families)
+const formatNames={any:'Mixte',quiz:'QCM',recall:'Flashcards',explain:'Expliquer',identify:'Identifier'}
 const upgradeCatalog=(s,b)=>upgradeGuided(s,b,__LEGACY__)
 import icons from './icons.json'
 const e=x=>String(x??'').replace(/[<>"'&]/g,k=>({'<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;','&':'&amp;'}[k]))
@@ -16,7 +19,7 @@ let db,S=blank(),page='home',persist=true,fail='',undoImport=null,modal=null,fil
 let options=freshOptions()
 let index=new Map()
 function reindex(){index=new Map(S.book.cards.map(c=>[c.id,c]))}
-const get=id=>index.get(id),items=()=>S.book.cards,groups=()=>S.book.groups,active=()=>{const disabled=new Set(S.off);return items().filter(c=>!disabled.has(c.id))},gname=id=>groups().find(g=>g.id===id)?.name||'Sans groupe',group=c=>c.groupIds?.map(gname).join(' · ')||'Sans groupe'
+const get=id=>index.get(id),items=()=>S.book.cards,groups=()=>S.book.groups,active=()=>{const disabled=new Set(S.off);return items().filter(c=>!disabled.has(c.id))},gname=id=>groups().find(g=>g.id===id)?.name||'Sans groupe',group=c=>c.direction&&c.groupIds.length===16?'Transversal · 16 politiques':c.groupIds?.map(gname).join(' · ')||'Sans groupe'
 function openDB(){return new Promise((ok,no)=>{const a=indexedDB.open('declic-clairiere',1);a.onupgradeneeded=()=>a.result.createObjectStore('journal');a.onsuccess=()=>{db=a.result;const tx=db.transaction('journal'),o=tx.objectStore('journal'),t=o.get('app'),cards=o.get('cards'),shelf=o.get('shelf')
  tx.oncomplete=()=>{let x=t.result;if(x&&x.split){x.book=cards.result;x.shelf=shelf.result;delete x.split}ok(x)}
  tx.onabort=()=>no(tx.error)};a.onerror=()=>no(a.error);a.onblocked=()=>no()})}
@@ -89,13 +92,13 @@ function feedbackFX(ok){
  }catch{}
  const fx=document.createElement('span');fx.className='effect '+(ok?'good':'again');fx.textContent=ok?'✓  Bien joué !':'À revoir';fx.setAttribute('role','status');fx.prepend(Object.assign(document.createElement('span'),{className:'pic set5',style:'background-position:'+((S.events.length%4)*100/3)+'% '+(ok?100/3:200/3)+'%'}));document.body.append(fx);setTimeout(()=>fx.remove(),700)
 }
-document.addEventListener('touchstart',ev=>{gesture=ev.target.closest('.flip .back')&&!ev.target.closest('button,a')&&ev.touches.length===1?ev.touches[0]:null},{passive:true})
+document.addEventListener('touchstart',ev=>{gesture=!nowCard()?.direction&&ev.target.closest('.flip .back')&&!ev.target.closest('button,a')&&ev.touches.length===1?ev.touches[0]:null},{passive:true})
 document.addEventListener('touchend',ev=>{if(!gesture)return;let t=ev.changedTouches[0],x=t.clientX-gesture.clientX,y=t.clientY-gesture.clientY;gesture=null;if(Math.abs(x)>95&&Math.abs(y)<38&&!getSelection()?.toString())record(x>0)},{passive:true})
 function record(success,doubt=false){
  let s=session(),c=nowCard();if(page!=='review'||!s||s.end||!c||locked)return
  if(c.type==='recall'?!s.back:!s.judged)return
  locked=true;setTimeout(()=>locked=false,250);tick()
- let ok=!!success&&!s.help,t=stamp(),ms=Math.max(0,elapsed),ev={id:uid(),sid:s.id,card:c.id,rev:c.revision||1,type:c.type,ok,mode:s.mode,t,ms,day:day(t),aid:!!s.help,doubt,sel:s.sel.slice(),prior:S.marks[c.id]?.last||null}
+ let ok=!!success&&!s.help,t=stamp(),ms=Math.max(0,elapsed),ev={id:uid(),sid:s.id,card:c.id,rev:c.revision||1,type:c.type,direction:c.direction,ok,mode:s.mode,t,ms,day:day(t),aid:!!s.help,doubt,sel:s.sel.slice(),prior:S.marks[c.id]?.last||null}
  let prev=S.marks[c.id]||null
  if(s.mode!=='exam')feedbackFX(ok);if(s.mode==='plan')schedule(c,ok,t,doubt)
  ev.consolidated=s.mode==='plan'&&!prev?.acquired&&!!S.marks[c.id]?.acquired
@@ -170,7 +173,20 @@ function home(){
 function why(){dialog('Ta sélection',()=>`<p>Les cartes dues passent en premier, selon leur retard, puis leurs difficultés. Déclic varie les thèmes et les formats, complète avec des nouveautés et espace les variantes d’une même notion.</p><p>L’objectif compte les cartes distinctes travaillées en révision espacée aujourd’hui. Le temps est estimé à 36 secondes par carte.</p><p>Une séance libre ou une reprise te permet de t’entraîner sans repousser ta prochaine échéance.</p>${cta(()=>goto('settings'),'Régler mon objectif')}`)}
 
 const source=c=>`<div class="sources">${(c.sourceIds||[]).map(id=>S.book.sources.find(r=>r.id===id)).filter(Boolean).map(r=>`<a target="_blank" rel="noopener noreferrer" href="${e(r.url)}">${e(r.title)}${ico('external-link')}</a>`).join('')}${c.id?.startsWith('dees')?'<small>'+e(c.reference||'Fiches DEES')+' · 23 déc. 2026</small>':''}</div>`
-const extra=c=>`${c.explanation?'<p>'+e(c.explanation)+'</p>':''}${c.tip?'<div class="note"><b>'+ico('lightbulb')+'À retenir</b>'+e(c.tip)+'</div>':''}${source(c)}`
+function recallPage(x){
+ const page=originals.find(d=>d.id===x.theme)?.pages.find(p=>p.num===x.page)
+ if(!page)return toast('Fiche indisponible')
+ dialog('Fiche · p. '+x.page,()=>'<h2>'+e(page.title)+'</h2>'+page.blocks.map(([title,text])=>'<h3>'+e(title)+'</h3><p class="copy">'+e(text)+'</p>').join(''))
+}
+function recallLinks(c){
+ const notices=(c.noticeIds||[]).map(id=>entries.get(id)).filter(Boolean)
+ if(!notices.length)return source(c)
+ return '<details class="guideSources"><summary>Fiches et sources · '+notices.length+' politique'+(notices.length>1?'s':'')+'</summary>'+notices.map(x=>{
+  const extra=[...new Set([].concat(families[c.family]?.links[x.id]||[],x.extra))]
+  return '<strong>'+e(policies.get(x.theme).name)+'</strong>'+b(()=>recallPage(x),'Lire la fiche · p. '+x.page,'book-open')+linksFor({...x,extra}).replace('<details ','<details '+(notices.length===1?'open ':''))
+ }).join('')+'</details>'
+}
+const extra=c=>`${c.explanation?'<p>'+e(c.explanation)+'</p>':''}${c.tip?'<div class="note"><b>'+ico('lightbulb')+(c.direction?'Pour te noter':'À retenir')+'</b>'+e(c.tip)+'</div>':''}${c.direction?recallLinks(c):source(c)}`
 function fav(c){let on=S.fav.includes(c.id);return round(()=>change(()=>{S.fav=on?S.fav.filter(x=>x!==c.id):[...S.fav,c.id]}),'bookmark',on?'Retirer des favoris':'Ajouter aux favoris',on?'on':'')}
 function review(){
  const s=session(),c=nowCard()
@@ -178,17 +194,19 @@ function review(){
  let head=`<header>${round(()=>goto('home'),'pause','Pause et reprise')}<div class="step"><b>${modeNames[s.mode]} · ${s.history.length+1}/${s.queue.length}</b>${bar(s.history.length+1,s.queue.length)}</div>${fav(c)}</header>`
  if(s.minutes)head+=`<small class="center">Objectif · ${s.minutes} min &nbsp; / &nbsp; ${Math.round(s.spent/60000)} min de réponses</small>`
  if(c.type!=='recall')return head+quiz(c)
- return head+`<div class="stack ${s.back?'flip':''}"><button type="button" data-ev="${bind(turn)}" class="face front" ${s.back?'inert':''}>${pill('book-open',e(group(c)))}<span class="focus">${fox(c)}<span class="eyebrow">${e(content(c)==='Autres'?c.tags?.[0]||'Rappel libre':labelFor(content(c)))}</span><span class="title copy ${c.prompt.length>105?'long':''}">${e(c.prompt)}</span></span><span class="hint">${ico('rotate-3d')}Toucher pour retourner</span></button>
+ return head+`<div class="stack ${s.back?'flip':''}"><button type="button" data-ev="${bind(turn)}" class="face front" ${s.back?'inert':''}>${pill('book-open',e(group(c)))}<span class="focus">${fox(c)}<span class="eyebrow">${e(c.direction?formatNames[c.direction]:content(c)==='Autres'?c.tags?.[0]||'Rappel libre':labelFor(content(c)))}</span><span class="title copy ${c.prompt.length>105?'long':''}">${e(c.prompt)}</span></span><span class="hint">${ico('rotate-3d')}Toucher pour retourner</span></button>
  <section class="face back" ${s.back?'':'inert'}>${pill('badge-check','Réponse attendue')}<div class="copy ${c.answer.length>85?'explain':'title'}">${e(c.answer)}</div>${extra(c)}${b(turn,'Revoir la question','rotate-3d')}</section></div>
  <div class="actions">${actions()}</div>`
 }
 function turn(){
  const s=session();s.back=!s.back;save();$('.stack').classList.toggle('flip',s.back);$('.front').inert=s.back;$('.back').inert=!s.back
- $('.actions').innerHTML=actions();$(s.back?'.back button':'.front').focus({preventScroll:true});scrollTo(0,0)
+ $('.actions').innerHTML=actions();$(s.back?'.back > button':'.front').focus({preventScroll:true});scrollTo(0,0)
 }
 const undoBtn=()=>session()?.history.length&&session().history.at(-1).id===S.events.at(-1)?.id?b(undo,'Annuler la dernière réponse','undo-2'):''
 function actions(){
  let s=session(),c=nowCard()
+ if(s.back&&c.direction)return '<small>Compare avec tes mots. As-tu retrouvé l’essentiel ?</small><div class="selfGrade">'+
+ b(()=>record(false),'À revoir','','again')+b(()=>record(true,true),'J’ai hésité','','hard')+b(()=>record(true),'Je savais','','good')+'</div>'+undoBtn()
  return (s.back?`<small>${s.help?'Avec indice · à reprendre sans aide':'Balayer ← À revoir · Je savais →'}</small><div class="pair">${b(()=>record(false),'À revoir','x','answer')}${b(()=>record(true),s.help?'Avec aide':'Je savais','check','answer')}</div>`:
  `${c.hint?(s.help?'<p>'+e(c.hint)+'</p>':b(()=>change(()=>s.help=true),'Voir un indice','lightbulb')):'<p class="tip">Formule ta réponse de mémoire.</p>'}`)+undoBtn()
 }
@@ -206,9 +224,9 @@ function quiz(c){
 }
 function end(){
  let s=session(),bad=s.history.filter(h=>!h.ok).map(h=>get(h.card)).filter(Boolean),n=s.history.length,hesitant=s.history.filter(h=>h.doubt).map(h=>get(h.card)).filter(Boolean)
- return `<header>${brand()}${pill('flag',modeNames[s.mode])}</header><h1>${s.mode==='retry'?'Reprise terminée':'Séance terminée'}</h1><div class="panel banner">${sprite(4,8+n%8)}<div><h2>${n-bad.length} sur ${n}</h2><p>${s.mode==='exam'?'Correction détaillée ci-dessous.':(n-bad.length-hesitant.length)+' sans hésitation · '+hesitant.length+' avec un doute'}</p><p>${s.history.some(h=>h.consolidated)?'Consolidation réussie · '+s.history.filter(h=>h.consolidated).length+' / '+n:bad.length?'Reviens sur les erreurs sans aide.':'Bravo ! Teste à nouveau ta mémoire un autre jour.'}</p></div></div>${bad.length?cta(()=>start(mix(bad),'retry'),'Revoir mes erreurs ('+bad.length+')','rotate-ccw'):''}${hesitant.length?b(()=>start(mix(hesitant),'retry'),'Revoir mes hésitations · '+hesitant.length,'rotate-ccw','cta alt'):''}${b(()=>{statGroup='';goto('stats')},'Voir mes progrès','chart-no-axes-column','chip')}${undoBtn()}${b(()=>goto('home'),'Accueil','house')}
+ return `<header>${brand()}${pill('flag',modeNames[s.mode])}</header><h1>${s.mode==='retry'?'Reprise terminée':'Séance terminée'}</h1><div class="panel banner">${sprite(4,8+n%8)}<div><h2>${n-bad.length} sur ${n}</h2><p>${s.mode==='exam'?'Correction détaillée ci-dessous.':(n-bad.length-hesitant.length)+' sans hésitation · '+hesitant.length+' avec un doute · '+bad.length+' à revoir'}</p><p>${s.history.some(h=>h.consolidated)?'Consolidation réussie · '+s.history.filter(h=>h.consolidated).length+' / '+n:bad.length?'Reviens sur les erreurs sans aide.':'Bravo ! Teste à nouveau ta mémoire un autre jour.'}</p></div></div>${bad.length?cta(()=>start(mix(bad),'retry'),'Revoir mes erreurs ('+bad.length+')','rotate-ccw'):''}${hesitant.length?b(()=>start(mix(hesitant),'retry'),'Revoir mes hésitations · '+hesitant.length,'rotate-ccw','cta alt'):''}${b(()=>{statGroup='';goto('stats')},'Voir mes progrès','chart-no-axes-column','chip')}${undoBtn()}${b(()=>goto('home'),'Accueil','house')}
  <div class="note">${s.mode==='plan'?'Les prochaines échéances tiennent compte de tes réponses et de tes hésitations.':'Cette séance compte dans ton activité. Le calendrier et les acquis restent inchangés.'}</div>
- <h2>Correction</h2>${s.history.map(h=>{let c=get(h.card);if(!c)return '';return `<details class="panel inspect"><summary><small>${h.doubt?'✓ Avec hésitation':h.ok?'✓ Réussie':'× À revoir'} · ${h.type==='recall'?'Autoévaluation':'QCM'}</small>${e(c.prompt)}</summary><div class="block">${c.type==='recall'?'<p class="copy">'+e(c.answer)+'</p>'+extra(c):feedback(c,h.sel,s.orders[c.id])}${s.mode==='plan'&&due(c)?'<small>Prochaine révision · '+human(due(c))+'</small>':''}</div></details>`}).join('')}`
+ <h2>Correction</h2>${s.history.map(h=>{let c=get(h.card);if(!c)return '';return `<details class="panel inspect"><summary><small>${h.doubt?'✓ Avec hésitation':h.ok?'✓ Réussie':'× À revoir'} · ${h.type==='recall'?formatNames[h.direction]||'Autoévaluation':'QCM'}</small>${e(c.prompt)}</summary><div class="block">${c.type==='recall'?'<p class="copy">'+e(c.answer)+'</p>'+extra(c):feedback(c,h.sel,s.orders[c.id])}${s.mode==='plan'&&due(c)?'<small>Prochaine révision · '+human(due(c))+'</small>':''}</div></details>`}).join('')}`
 }
 
 function field(label,n,v='',kind='text',props=''){return `<label>${label}${kind==='area'?`<textarea id="${n}" ${props}>${e(v)}</textarea>`:`<input id="${n}" type="${kind}" value="${e(v)}" ${props}>`}</label>`}
@@ -416,7 +434,7 @@ function blockEdit(c){if(session()?.queue.includes(c.id)){if(!confirm('Cette car
 function archive(c){if(blockEdit(c))return;change(()=>{S.off=S.off.includes(c.id)?S.off.filter(id=>id!==c.id):[...S.off,c.id]})}
 function editor(c=null,clone=false){
  current=c&&!clone?c:null;draft=c?copy(c):{groupIds:topic?[topic]:[],type:'recall',tags:[],revision:1,sourceIds:[]}
- if(clone){delete draft.id;delete draft.conceptId;draft.revision=1}
+ if(clone){delete draft.id;delete draft.conceptId;delete draft.direction;delete draft.noticeIds;delete draft.family;draft.revision=1}
  goto('edit')
 }
 function edit(){
@@ -466,9 +484,9 @@ function prepare(mode='plan',g='',type='',size=5){
 }
 const intent=k=>({mode:k==='focus'?'retry':k,focus:k==='focus'})
 const fragile=c=>['weak','unsure'].includes(state(c))
-const fits=(c,t)=>content(c)===t||t==='Lois et repères'&&c.tags.includes(t)
+const fits=(c,t)=>content(c)===t||(t==='Lois et repères'||t==='Sigles')&&c.tags.includes(t)
 function pool(o){
- const eligible=active().filter(c=>(!o.focus||fragile(c))&&(!o.contents?.length||o.contents.some(t=>fits(c,t)))&&(!o.groups.length||c.groupIds.some(g=>o.groups.includes(g)))&&(!o.tags.length||o.tags[o.allTags?'every':'some'](t=>c.tags.includes(t)))&&matches(c,o.status)&&(o.kind==='any'||(o.kind==='quiz'?c.type!=='recall':c.type==='recall')))
+ const eligible=active().filter(c=>(!o.focus||fragile(c))&&(!o.contents?.length||o.contents.some(t=>fits(c,t)))&&(!o.groups.length||c.groupIds.some(g=>o.groups.includes(g)))&&(!o.tags.length||o.tags[o.allTags?'every':'some'](t=>c.tags.includes(t)))&&matches(c,o.status)&&formatMatches(c,o.kind,o.mode==='exam'))
  return choose(eligible,Math.min(o.size||10000,o.minutes?Math.max(1,Math.floor(o.minutes/.6)):10000),o.mode==='plan',o.shuffle,o.maxNew)
 }
 function readConfig(target){
@@ -483,7 +501,7 @@ function custom(){
  const topics=pairGroups(),types=categories.filter(t=>all.some(c=>fits(c,t))||o.contents?.includes(t))
  const modes=[['plan','Aujourd’hui','Échéances puis nouveautés. Met à jour le calendrier.','sprout'],['focus','Mes difficultés','Erreurs et hésitations. Une reprise ne décale pas la révision.','rotate-ccw'],['free','Libre','Toutes les cartes sélectionnées, sans modifier les échéances.','layers'],['exam','Examen blanc','Correction des QCM à la fin. Calendrier inchangé.','flag']]
  const chips=(key,rows)=>rows.map(([id,n])=>choice(()=>{o[key]=toggled(o[key]||[],id);render()},o[key]?.includes(id),e(n))).join('')
- const extra=[o.status!=='any'?names[o.status]:'',o.kind!=='any'?o.kind==='quiz'?'QCM':'Rappel libre':'',...o.tags,o.minutes?o.minutes+' min max.':'',o.mode==='plan'&&o.maxNew<10000?o.maxNew+' inédites max.':'',!o.shuffle?'Ordre fixe':''].filter(Boolean)
+ const extra=[o.status!=='any'?names[o.status]:'',...o.tags,o.minutes?o.minutes+' min max.':'',o.mode==='plan'&&o.maxNew<10000?o.maxNew+' inédites max.':'',!o.shuffle?'Ordre fixe':''].filter(Boolean)
  const presets=S.presets.map((p,i)=>b(()=>{options={...freshOptions(),...copy(p.config)};render(true)},e(p.name),'bookmark','chip')+b(()=>{if(confirm('Supprimer ce raccourci ?'))change(()=>S.presets.splice(i,1))},'','x','tiny','aria-label="Supprimer"')).join('')
  return top('Ma séance')+`
  <div id="conf" class="v4">
@@ -493,13 +511,14 @@ function custom(){
  <section class="panel inspect">
  ${select('Politique sociale','oneGroup',[['','Toutes les politiques'],...(o.groups.length>1?[['multi',o.groups.length+' politiques sélectionnées']]:[]),...topics],o.groups.length>1?'multi':o.groups[0]||'')}
  ${o.groups.length>1?'<small>'+o.groups.map(x=>e(gname(x))).join(' · ')+'</small>':''}
+ ${o.mode==='exam'?'<small>Examen blanc · QCM uniquement</small>':'<h3>Format</h3><div class="pick">'+Object.entries(formatNames).map(([id,title])=>choice(()=>{o.kind=id;render()},o.kind===id,title)).join('')+'</div><small>'+({any:'QCM et flashcards dans la même séance.',quiz:'Choisis ta réponse parmi les propositions.',recall:'Les deux sens de rappel et tes cartes personnelles.',explain:'Pars du titre et explique avec tes mots.',identify:'Retrouve le titre à partir de la description.'}[o.kind])+'</small>'}
  <h3>Contenu</h3><div class="pick">${choice(()=>{o.contents=[];render()},!o.contents?.length,'Tout')}${chips('contents',types.map(t=>[t,shortType(t)]))}</div>
  <h3>Questions</h3><div class="pick">${[5,10,15,20].map(n=>choice(()=>{o.size=n;render()},o.size===n,n)).join('')}${![5,10,15,20].includes(o.size)?'<b>'+(o.size||'Toutes')+'</b>':''}</div>
  </section>
  <details id="expert" class="panel inspect wide"><summary>Affiner${extra.length?' · '+e(extra.join(' · ')):''}</summary>
  <h3>Plusieurs politiques</h3><div class="chips">${choice(()=>{o.groups=[];render()},!o.groups.length,'Toutes')}${chips('groups',topics)}</div>
  ${select('État des cartes','status',Object.entries(names).filter(([x])=>!['off','all'].includes(x)),o.status)}
- ${select('Exercice','kind',[['any','Tous'],['recall','Rappel libre personnel'],['quiz','QCM']],o.kind)}
+
  <div class="split">${select('Questions max.','size',nums([3,5,10,15,20,30,50,100,0]),o.size)}${select('Durée cible (min)','minutes',nums([0,5,10,15,20,30,45,60]),o.minutes)}</div>
  ${o.mode==='plan'?select('Nouveautés max.','maxNew',[0,3,5,10,20,50,10000].map(n=>[n,n===10000?'Sans limite':n]),o.maxNew):''}
  <details><summary>Étiquettes</summary><div class="chips">${chips('tags',tags.map(t=>[t,t]))}${choice(()=>{o.allTags=!o.allTags;render()},o.allTags,'Exiger toutes les étiquettes','check-check')}</div></details>
@@ -529,6 +548,7 @@ function validate(z){
  need(Array.isArray(c.sourceIds)&&c.sourceIds.every(id=>ss.has(id)),err+'source inconnue')
  need(Array.isArray(c.tags)&&c.tags.every(str),err+'étiquettes invalides')
  for(let k of ['tip','hint','explanation'])need(c[k]==null||typeof c[k]==='string',err+'texte invalide')
+ if(c.direction!=null)need(['explain','identify'].includes(c.direction)&&Array.isArray(c.noticeIds)&&c.noticeIds.every(validID)&&validID(c.family),err+'rappel invalide')
  if(c.type==='recall'){need(str(c.answer),err+'réponse requise');need(!c.options,err+'retirer les options pour le rappel libre');return}
  need(['single','multiple'].includes(c.type),err+'type attendu : recall, single ou multiple')
  let o=ids(c.options,err+'options'),a=c.correctOptionIds
@@ -608,7 +628,7 @@ function preview(raw){
 function settings(){return top('Mes réglages','arrow-left',()=>goto('home'))+`<div class="panel inspect block">${select('Objectif quotidien et taille de séance','goal',[3,5,10,15,20,30,50].map(n=>[n,n+' cartes']),S.prefs.goal)}
  ${field('Date d’examen','exam',S.prefs.exam,'date')}<label class="inline"><input type="checkbox" id="dark" ${S.prefs.dark?'checked':''}>Clairière de nuit</label><label class="inline"><input type="checkbox" id="motion" ${S.prefs.motion?'checked':''}>Animations</label><label class="inline"><input id="sound" type="checkbox" ${S.prefs.sound?'checked':''}>Sons doux</label><label class="inline"><input id="buzz" type="checkbox" ${S.prefs.buzz?'checked':''}>Vibrations si disponibles</label>
  ${cta(()=>{S.prefs={sound:$('#sound').checked,buzz:$('#buzz').checked,goal:+val('goal'),dark:$('#dark').checked,motion:$('#motion').checked,exam:val('exam')};goto('home')},'Enregistrer','check')}</div>
- ${b(()=>goto('io'),'Importer et sauvegarder','download','cta alt')}<small>Déclic · Clairière 4.0 · Données locales. Exporte régulièrement ta sauvegarde. Recueil DEES du 25 décembre 2026. Les notices renvoient à la rubrique ou à la bibliographie de la page. Vérifie les évolutions du droit avant un devoir ou une intervention.</small>
+ ${b(()=>goto('io'),'Importer et sauvegarder','download','cta alt')}<small>Déclic · Clairière 4.1 · Étape 4 · Données locales. Exporte régulièrement ta sauvegarde. Recueil DEES du 25 décembre 2026. Les notices renvoient à la rubrique ou à la bibliographie de la page. Vérifie les évolutions du droit avant un devoir ou une intervention.</small>
  ${b(storageInfo,'Stockage et mises à jour','layers')}<p id="offline" class="note">${location.protocol==='file:'?'Fichier autonome. Utilise la version hébergée pour installer Déclic.':offline}</p>`}
 function growth(cs){
  const total=cs.length,solid=cs.filter(c=>state(c)==='solid').length
@@ -652,6 +672,15 @@ function confusionCards(records){
   return ['<details><summary>'+e(wrong.text)+' au lieu de '+e(right.text)+' · '+n+' fois</summary><p>'+e(c.prompt)+'</p><p><b>'+e(right.text)+'</b> · '+e(right.explanation||c.explanation)+'</p>'+(wrong.explanation?'<p>'+e(wrong.text)+' · '+e(wrong.explanation)+'</p>':'')+source(c)+b(()=>start([c],'retry'),'Réessayer','rotate-ccw','chip')+'</details>']
  }).slice(0,5).join('')
 }
+function recallReport(log){
+ const totals=recallSummary(log)
+ if(!Object.values(totals).flat().some(Boolean))return ''
+ return '<section class="panel inspect"><h2>Mon rappel de mémoire</h2><small>Autoévaluations sur la période · tous modes</small>'+
+ Object.entries(totals).map(([key,[red,yellow,green]])=>{
+  const n=red+yellow+green
+  return '<h3>'+formatNames[key]+'</h3>'+(n?'<b>'+green+' / '+n+' sans hésitation</b>'+bar(green,n)+'<small>'+red+' à revoir · '+yellow+' avec hésitation</small>':'<small>Pas encore essayé sur la période.</small>')
+ }).join('')+'<small>Seul le mode Aujourd’hui change les échéances. Une même carte transversale partage son calendrier entre les politiques.</small></section>'
+}
 function stats(){
  const a=active().filter(c=>!statGroup||c.groupIds.includes(statGroup)),ids=new Set(a.map(c=>c.id)),nb=k=>a.filter(c=>matches(c,k)).length
  const all=S.events.filter(x=>ids.has(x.card))
@@ -691,6 +720,7 @@ function stats(){
  <small>${planned.length?"Réponses sûres en révision espacée · "+rate(planned)+" sur "+planned.length+" essais":"Les révisions espacées alimentent le suivi de mémoire."}${old.length?' · période précédente '+rate(old)+' sur '+old.length+' essais':''}</small>
  ${report.sessions.length?b(()=>historyPage(report.sessions,0,log.length<all.length?all:null),'Journal · '+report.sessions.length+(report.sessions.length===1?' séance':' séances'),'book-open','chip'):all.length?b(()=>historyPage(insights(all).sessions),'Journal des séances','book-open','chip'):''}
  </section>
+ ${recallReport(log)}
  <section class="panel inspect next4"><div class="row"><h2>Prochaine étape</h2>${sprite(4,step)}</div>
  <b>${dues.length} à échéance · ${weak.length} fragiles</b><p>${hint}</p>
  ${count?cta(()=>prepare(next,statGroup,'',count),(next==='focus'?'Reprendre':next==='free'?'Entraînement libre':'Réviser')+' · '+count):''}</section>
@@ -752,7 +782,7 @@ function guideResults(){
   '<div class="guideGrid">'+guide.themes.map((v,i)=>b(()=>openGuide(v.id),sprite(0,i)+'<strong>'+e(v.name)+'</strong><small>'+guide.entries.filter(x=>x.theme===v.id).length+' notices</small>','','cover panel')).join('')+'</div>'
  }else rows.sort((a,b)=>a.type-b.type||a.theme.localeCompare(b.theme)||(a.type===0||a.type===5?0:a.title.localeCompare(b.title,'fr')))
  const p=policies.get(policy),ids=new Set(rows.map(x=>x.id))
- const cards=active().filter(c=>ids.has(guideCards.get(c.id)))
+ const cards=active().filter(c=>ids.has(guideCards.get(c.id))||c.noticeIds?.some(id=>ids.has(id)))
  const memo=p&&!lookup&&!stars?'<details class="panel inspect"><summary>À distinguer · '+e(p.name)+'</summary><p>'+e(p.memo)+'</p><h3>Exemple de terrain</h3><p>'+e(p.example)+'</p></details>':''
  return '<div class="row"><strong role="status">'+rows.length+' notice'+(rows.length===1?'':'s')+'</strong>'+choice(togglePins,stars,'Favoris · '+pins.length,'bookmark')+'</div>'+memo+
  (cards.length?cta(()=>launchGuide(cards),'Séance libre · '+Math.min(cards.length,S.prefs.goal),'play'):rows.length?'<small>Lecture seule pour cette sélection. Aucun exercice associé disponible.</small>':'<p>Aucun résultat. Essaie un autre terme ou retire un filtre.</p>')+

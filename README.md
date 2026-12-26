@@ -91,3 +91,13 @@ python3 -m http.server 8080 --directory docs
 Ouvrir http://localhost:8080 dans un navigateur. Les sources principales sont main.ts, style.css, recueil.json, guided.cjs, learning.cjs, DEES.json (comparaison avec la version précédente), worker.js et build.cjs. Les licences des polices, des pictogrammes et de ts-fsrs sont dans licences.txt. L’illustration d’origine est intégrée localement.
 
 Après compilation, installer Playwright pour Python et Chromium puis exécuter `python3 guided_ui.py`. Le test utilise un profil temporaire et son propre serveur local. La variable CHROMIUM_PATH permet de spécifier un navigateur installé. Les scripts des éditions précédentes ciblent leur ancienne interface. Safari sur iPhone et iPad reste à vérifier.
+
+## Étape 4 · Rappel actif en développement
+
+La branche contient les sources. Pour tester cette étape, exécuter `npm ci`, `npm test` puis `npm run build` et servir le dossier `docs` sur localhost. Les pages publiées restent celles de la version 4.0 jusqu’à la livraison.
+
+Les 574 QCM conservent leurs identifiants. Le fichier recall.json associe 760 familles aux notices de recueil.json et ajoute 147 questions inversées. Les 907 exercices ont un identifiant stable par famille et par sens. Une notion transversale garde le même calendrier dans les 16 politiques. Les statistiques par politique se recoupent donc pour les cartes communes.
+
+Dans « Séances », choisir « Expliquer », « Identifier », « Flashcards » pour les deux sens et les cartes personnelles, « QCM » ou « Mixte ». L’examen blanc utilise les QCM. Après avoir retourné une carte du recueil, « À revoir » correspond à Again, « J’ai hésité » à Hard et « Je savais » à Good. Seul « Aujourd’hui » modifie le calendrier FSRS. Une hésitation interrompt la série de réussites autonomes. Le suivi distingue les deux sens du rappel et permet de reprendre les hésitations.
+
+Le passage à la révision 4 du catalogue ajoute les cartes absentes et conserve les séances, les favoris, les archives et les modifications locales. La sauvegarde antérieure reste importable.

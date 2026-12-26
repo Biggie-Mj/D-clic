@@ -45,10 +45,10 @@ function signature(card) {
 function upgradeGuided(state,base,legacy) {
   if(state.catalogEdition>=base.revision)return false
   const book=state.book
-  const old=book.cards.filter(c=>Object.hasOwn(legacy,c.id)&&signature(c)===legacy[c.id])
+  const old=state.catalogEdition>=3?[]:book.cards.filter(c=>Object.hasOwn(legacy,c.id)&&signature(c)===legacy[c.id])
   const disabled=new Set([...state.off,...old.map(c=>c.id)])
   state.off=Array.from(disabled)
-  state.previousEdition=old.map(c=>c.id)
+  if(old.length)state.previousEdition=old.map(c=>c.id)
   // Keep old cards, marks and events linked for exports, stats and a paused session.
   const groups=new Set(book.groups.map(g=>g.id))
   for(const g of base.groups)if(!groups.has(g.id))book.groups.push({...g})
@@ -59,6 +59,9 @@ function upgradeGuided(state,base,legacy) {
     if(!src.has(id)){src.set(id,s.url);book.sources.push({...s,id})}
     remap.set(s.id,id)
   }
+  // Preserve the learner’s copy of existing questions, even when edited.
+  const families=new Map(base.cards.filter(c=>c.family).map(c=>[c.id,c.family]))
+  for(const c of book.cards)if(families.has(c.id))c.family=families.get(c.id)
   const ids=new Set(book.cards.map(c=>c.id))
   for(const c of base.cards)if(!ids.has(c.id)){
     book.cards.push({...JSON.parse(JSON.stringify(c)),sourceIds:c.sourceIds.map(id=>remap.get(id))})

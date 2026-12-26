@@ -199,3 +199,12 @@ dialog .block{gap:12px}
 .skills4 .statrow small{font-size:13px}
 @media(min-width:730px){.skills4{grid-template-columns:repeat(4,minmax(0,1fr))}}
 @media(max-width:420px){.stats .skills4 .statrow{padding:9px;gap:0}.skills4 .statrow svg{display:none}.skills4 .statrow small{font-size:12px}}
+
+.selfGrade{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;width:100%}
+.selfGrade button{font-weight:750;font-size:clamp(13px,3.8cqw,17px);min-height:54px;padding:8px 2px;border-radius:15px}
+.selfGrade .again{background:#ffdfdc;color:#8c241b}
+.selfGrade .hard{background:#ffeaa4;color:#684500}
+.selfGrade .good{background:#c9eed7;color:#105331}
+.face.front .title.long{font-size:clamp(18px,5cqw,24px);line-height:1.32}
+.face .guideSources{width:100%;text-align:left;overflow-wrap:anywhere}
+.face .guideSources summary{cursor:pointer;padding:9px 0}

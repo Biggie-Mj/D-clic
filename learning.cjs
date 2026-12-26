@@ -1,14 +1,14 @@
 // Inputs are already shuffled for tie breaking. Only reviews that are due
 // outrank fresh cards. A narrow filter can force reuse, never a duplicate ID.
 function draw(cards,{marks={},recent=[],now=Date.now(),size=10,plan=false,maxNew=Infinity,ordered=false}={}){
- const previous=new Set(recent),seen=new Set(),formats=new Map(),groups=new Map(),result=[]
+ const modes=new Map(),previous=new Set(recent),seen=new Set(),formats=new Map(),groups=new Map(),result=[]
  const pool=[]
  for(const card of cards){
   const m=marks[card.id],date=Date.parse(m?.fs?.due)
   if(plan&&m&&!(date<=now))continue
   const days=Math.floor((now-date)/86400000)
   const rank=!plan?0:!m?0:10+Math.min(days,30)*3+(!m.ok?2:m.doubt?1:0)
-  pool.push({card,rank,fresh:!m,kind:card.contentType||card.tags[0],group:card.groupIds[0],key:card.conceptId||card.id,repeat:previous.has(card.id)})
+  pool.push({card,rank,fresh:!m,format:card.direction||card.type,kind:card.contentType||card.tags[0],group:card.groupIds[0],key:card.family||card.conceptId||card.id,repeat:previous.has(card.id)})
  }
  while(pool.length&&result.length<size){
   let best=-Infinity,index=-1
@@ -16,7 +16,7 @@ function draw(cards,{marks={},recent=[],now=Date.now(),size=10,plan=false,maxNew
    const x=pool[i]
    if(plan&&x.fresh&&maxNew<=0)continue
    const score=10000*x.rank-(ordered?0:
-      2000*x.repeat+1000*seen.has(x.key)+500*(!result.length&&recent[0]===x.card.id)
+      2000*x.repeat+3500*seen.has(x.key)+Math.min(450,(modes.get(x.format)||0)*35)+500*(!result.length&&recent[0]===x.card.id)
       +Math.min(200,(formats.get(x.kind)||0)*8)+Math.min(150,(groups.get(x.group)||0)*5)
       +4*(x.kind===result.at(-1)?.kind)+3*(x.group===result.at(-1)?.group))
    if(score>best){best=score;index=i}
@@ -25,7 +25,7 @@ function draw(cards,{marks={},recent=[],now=Date.now(),size=10,plan=false,maxNew
   const x=pool.splice(index,1)[0]
   if(x.fresh)maxNew--
   seen.add(x.key)
-  for(const [map,k] of [[formats,x.kind],[groups,x.group]])map.set(k,(map.get(k)||0)+1)
+  for(const [map,k] of [[formats,x.kind],[groups,x.group],[modes,x.format]])map.set(k,(map.get(k)||0)+1)
   result.push(x)
  }
  return result.map(x=>x.card)
