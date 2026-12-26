@@ -74,3 +74,53 @@ for (const d of library){
  }
 }
 console.log('16 fiches, 142 pages et références OK')
+
+// Recueil et migration depuis la deuxième édition
+{
+ const {makeBook,signature,upgradeGuided}=require('./guided.cjs')
+ const guide=require('./recueil.json'), current=makeBook(guide)
+ const entries=new Map(guide.entries.map(x=>[x.id,x]))
+ assert.equal(entries.size,1000)
+ assert.equal(entries.size,guide.entries.length)
+ assert.deepEqual(current.groups.map(g=>g.id),groups)
+ for(const x of guide.entries){
+  const fiche=library.find(d=>d.id===x.theme)
+  const theme=guide.themes.find(t=>t.id===x.theme)
+  assert.equal(fiche.pages[x.page-theme.start]?.num,x.page,x.id)
+  assert(guide.types[x.type]&&x.title.trim()&&x.text.trim())
+  const urls=[...x.urls,...x.extra]
+  assert(urls.length&&urls.every(url=>new URL(url).protocol==='https:'),x.id)
+ }
+ assert.equal(current.cards.length,574)
+ assert.equal(new Set(current.cards.map(c=>c.id)).size,574)
+ const sources=new Set(current.sources.map(s=>s.id))
+ for(const c of current.cards){
+  assert.equal(c.type,'single')
+  assert.deepEqual(c.correctOptionIds,[c.conceptId])
+  assert.equal(entries.get(c.conceptId).theme,c.groupIds[0])
+  assert.equal(c.options.filter(o=>o.id===c.conceptId).length,1)
+  assert(c.options.length>=2&&c.options.every(o=>o.text.trim()&&o.explanation.trim()))
+  assert.equal(new Set(c.options.map(o=>o.text.trim().toLowerCase())).size,c.options.length)
+  assert(c.sourceIds.length&&c.sourceIds.every(id=>sources.has(id)))
+ }
+ const signatures=Object.fromEntries(book.cards.map(c=>[c.id,signature(c)]))
+ const old=structuredClone(book), [first,edited]=old.cards
+ edited.prompt='Question personnalisée'
+ old.cards.push({...edited,id:'perso.1'})
+ old.sources.push({id:current.sources[0].id,url:'https://example.org/',title:'Personnel'})
+ const state={catalogEdition:2,book:old,off:[],fav:[edited.id],marks:{[first.id]:{days:['2026-12-10']}},
+  events:[{card:first.id}],session:{queue:[first.id,edited.id]}}
+ const before=structuredClone(state)
+ assert(upgradeGuided(state,current,signatures))
+ assert.equal(state.off.length,book.cards.length-1)
+ assert(state.off.includes(first.id)&&!state.off.includes(edited.id)&&!state.off.includes('perso.1'))
+ assert.deepEqual(state.book.cards.slice(0,before.book.cards.length),before.book.cards)
+ for(const k of ['fav','marks','events','session'])assert.deepEqual(state[k],before[k])
+ const merged=new Map(state.book.sources.map(s=>[s.id,s.url]))
+ assert.equal(merged.get(current.sources[0].id),'https://example.org/')
+ assert.equal(merged.get(state.book.cards[before.book.cards.length].sourceIds[0]),current.sources[0].url)
+ const snapshot=structuredClone(state)
+ assert.equal(upgradeGuided(state,current,signatures),false)
+ assert.deepEqual(snapshot,state)
+ console.log('1 000 notices, 574 exercices, renvois aux fiches et migration V3 OK')
+}

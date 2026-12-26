@@ -117,3 +117,26 @@ dialog .block{gap:12px}
 @media(min-width:730px){#shell:has(.shelf,.reader,.stats){max-width:880px;width:min(94vw,880px)}.books:not(.linear){grid-template-columns:repeat(4,minmax(0,1fr))}.reader .prose{max-width:68ch;margin:auto;width:100%}.reader .pic,.resume .pic{max-width:120px}.trees .pic{max-width:94px}}
 @media(max-height:720px){.face .pic.fox{width:23cqw}.face .pic.fox.mini{width:17cqw}}
 .library .inspect summary small{display:block}.reader .resume h2{overflow-wrap:anywhere}.reader footer .cta{min-width:0}.reader .chips button,.reader footer button{font-size:14px}.inner .shortcuts{max-width:100%}
+
+/* Recueil et corrections de Déclic 3 */
+.guideGrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.guideGrid .cover{display:flex;width:auto;height:auto;align-items:flex-start;gap:8px;min-height:145px}
+.guideGrid .cover .pic{width:min(90px,75%);margin:0 auto}
+.guideNotice{display:grid;gap:10px;overflow-wrap:anywhere;line-height:1.5}
+.guideNotice h2,.guideNotice p{margin:0}
+.guideNotice h2{font-size:1.3rem}
+.guideNotice .pill{width:fit-content;white-space:normal}
+.guideNotice button:not(.round){min-height:44px;justify-content:flex-start}
+.guideNotice details{border-top:1px solid var(--line);padding-top:8px}
+.guideNotice summary{font-weight:700;cursor:pointer;min-height:36px}
+.guideNotice details p{margin:8px 0}
+.guideNotice .sources{display:grid;gap:8px}
+.guideNotice .sources a{min-height:38px;overflow-wrap:anywhere}
+.guideLink .pic{width:64px;flex-shrink:0}
+.guideLink>div{text-align:left;flex:1}
+.guideLink small{display:block}
+.guidePage select,.guidePage input{min-width:0;width:100%;font-size:16px}
+.guidePage label{min-width:0}
+.guidePage .round.on{background:var(--a);color:var(--on)}
+.review .pair .cta{font-size:16px;padding-inline:5px}
+@media(min-width:740px){.guideGrid{grid-template-columns:repeat(auto-fit,minmax(160px,1fr))}}

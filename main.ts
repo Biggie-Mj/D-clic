@@ -1,6 +1,8 @@
 import {fsrs,createEmptyCard,Rating} from 'ts-fsrs'
-import {upgradeCatalog} from './catalog.cjs'
-import base from './DEES.json'
+import guide from './recueil.json'
+import {makeBook,upgradeGuided} from './guided.cjs'
+const base=makeBook(guide)
+const upgradeCatalog=(s,b)=>upgradeGuided(s,b,__LEGACY__)
 import icons from './icons.json'
 const e=x=>String(x??'').replace(/[<>"'&]/g,k=>({'<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;','&':'&amp;'}[k]))
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2),$=s=>document.querySelector(s),root=$('main'),ico=i=>icons[i]||''
@@ -13,7 +15,7 @@ let db,S=blank(),page='home',persist=true,fail='',undoImport=null,modal=null,fil
 let options={groups:[],tags:[],kind:'any',status:'any',size:10,minutes:0,shuffle:true,mode:'plan',maxNew:10,allTags:false}
 let index=new Map()
 function reindex(){index=new Map(S.book.cards.map(c=>[c.id,c]))}
-const get=id=>index.get(id),items=()=>S.book.cards,groups=()=>S.book.groups,active=()=>items().filter(c=>!S.off.includes(c.id)),gname=id=>groups().find(g=>g.id===id)?.name||'Sans groupe',group=c=>c.groupIds?.map(gname).join(' · ')||'Sans groupe'
+const get=id=>index.get(id),items=()=>S.book.cards,groups=()=>S.book.groups,active=()=>{const disabled=new Set(S.off);return items().filter(c=>!disabled.has(c.id))},gname=id=>groups().find(g=>g.id===id)?.name||'Sans groupe',group=c=>c.groupIds?.map(gname).join(' · ')||'Sans groupe'
 function openDB(){return new Promise((ok,no)=>{const a=indexedDB.open('declic-clairiere',1);a.onupgradeneeded=()=>a.result.createObjectStore('journal');a.onsuccess=()=>{db=a.result;const tx=db.transaction('journal'),o=tx.objectStore('journal'),t=o.get('app'),cards=o.get('cards'),shelf=o.get('shelf')
  tx.oncomplete=()=>{let x=t.result;if(x&&x.split){x.book=cards.result;x.shelf=shelf.result;delete x.split}ok(x)}
  tx.onabort=()=>no(tx.error)};a.onerror=()=>no(a.error);a.onblocked=()=>no()})}
@@ -59,8 +61,8 @@ async function backup(){try{
  }
  S.saved=day();download({format:'declic-backup',version:1,state:S,files},'Declic-sauvegarde-'+day()+'.json');save();toast('Export demandé. Vérifie le fichier dans tes téléchargements.')}catch{toast('Sauvegarde incomplète. Vérifie le stockage et les pièces jointes.')}}
 const due=c=>S.marks[c.id]?.fs?.due,ready=c=>!!due(c)&&Date.parse(due(c))<=stamp()
-function state(c){const m=S.marks[c.id];if(!m)return 'new';if(!m.ok)return 'weak';if(c.type!=='recall')return 'quiz';return m.acquired?'solid':'work'}
-const names={new:'Nouvelle',weak:'À renforcer',quiz:'Reconnue en QCM',solid:'Acquise en rappel',work:'En consolidation',due:'À échéance',fav:'Favoris',off:'Archivées',all:'Toutes',any:'Toutes'}
+function state(c){const m=S.marks[c.id];if(!m)return 'new';if(!m.ok)return 'weak';if(m.doubt)return 'unsure';if(m.acquired)return 'solid';return c.type==='recall'?'work':'quiz'}
+const names={new:'Nouvelle',weak:'À renforcer',unsure:'Hésitation',quiz:'QCM réussi',solid:'Consolidée',work:'En consolidation',due:'À échéance',fav:'Favoris',off:'Archivées',all:'Toutes',any:'Toutes'}
 function prioritize(cs,shuffle=false,only=false,limit=10000){
  let pool=shuffle?mix(cs):[...cs],rank=c=>ready(c)?(state(c)==='weak'?0:1):!due(c)?2:3
  pool=pool.filter(c=>!only||rank(c)<3).sort((a,b)=>rank(a)-rank(b)||(rank(a)<2?Date.parse(due(a))-Date.parse(due(b)):0))
@@ -78,11 +80,11 @@ function start(cards,mode='plan',minutes=0){
  goto('review')
 }
 function tick(){if(clock)elapsed+=Math.min(stamp()-clock,120000);clock=page==='review'&&!document.hidden?stamp():0}
-function schedule(c,ok,t){
+function schedule(c,ok,t,doubt=false){
  const m=S.marks[c.id]||{},input=m.fs?{...m.fs,due:new Date(m.fs.due),last_review:new Date(m.fs.last_review)}:createEmptyCard(new Date(t))
- let next=fs.next(input,new Date(t),ok?Rating.Good:Rating.Again).card
- let days=ok?uniq([...(m.days||[]),day(t)]):[],first=m.first||t
- S.marks[c.id]={fs:copy(next),ok,first,days,acquired:ok&&c.type==='recall'&&days.filter(d=>d!==day(first)).length>=2&&t-first>=604800000,last:t}
+ let next=fs.next(input,new Date(t),ok?(doubt?Rating.Hard:Rating.Good):Rating.Again).card
+ let days=ok&&!doubt?uniq([...(m.days||[]),day(t)]):[],first=m.first||t
+ S.marks[c.id]={fs:copy(next),ok,doubt,first,days,acquired:ok&&!doubt&&days.filter(d=>d!==day(first)).length>=2&&t-first>=604800000,last:t}
 }
 let audio,gesture
 function feedbackFX(ok){
@@ -94,13 +96,13 @@ function feedbackFX(ok){
 }
 document.addEventListener('touchstart',ev=>{gesture=ev.target.closest('.flip .back')&&!ev.target.closest('button,a')&&ev.touches.length===1?ev.touches[0]:null},{passive:true})
 document.addEventListener('touchend',ev=>{if(!gesture)return;let t=ev.changedTouches[0],x=t.clientX-gesture.clientX,y=t.clientY-gesture.clientY;gesture=null;if(Math.abs(x)>95&&Math.abs(y)<38&&!getSelection()?.toString())record(x>0)},{passive:true})
-function record(success){
+function record(success,doubt=false){
  let s=session(),c=nowCard();if(page!=='review'||!s||s.end||!c||locked)return
  if(c.type==='recall'?!s.back:!s.judged)return
  locked=true;setTimeout(()=>locked=false,250);tick()
- let ok=!!success&&!s.help,t=stamp(),ms=Math.max(0,elapsed),ev={id:uid(),sid:s.id,card:c.id,rev:c.revision||1,type:c.type,ok,mode:s.mode,t,ms,day:day(t),aid:!!s.help,sel:s.sel.slice(),prior:S.marks[c.id]?.last||null}
+ let ok=!!success&&!s.help,t=stamp(),ms=Math.max(0,elapsed),ev={id:uid(),sid:s.id,card:c.id,rev:c.revision||1,type:c.type,ok,mode:s.mode,t,ms,day:day(t),aid:!!s.help,doubt,sel:s.sel.slice(),prior:S.marks[c.id]?.last||null}
  let prev=S.marks[c.id]||null
- if(s.mode!=='exam')feedbackFX(ok);if(s.mode==='plan')schedule(c,ok,t)
+ if(s.mode!=='exam')feedbackFX(ok);if(s.mode==='plan')schedule(c,ok,t,doubt)
  s.history.push({...ev,prev});S.events.push(ev);s.spent+=ms;s.sel=[];s.back=s.judged=s.help=false;clock=elapsed=0
  s.end=s.history.length===s.queue.length;goto(s.end?'end':'review')
 }
@@ -122,7 +124,7 @@ function jump(p){const y=positions[p]||0;const from=$('nav .on i')?.getBoundingC
  const marker=$('nav .on i')
  if(marker&&from!=null&&S.prefs.motion&&!matchMedia('(prefers-reduced-motion: reduce)').matches)marker.animate([{transform:'translateX('+(from-marker.getBoundingClientRect().left)+'px)',opacity:.4},{transform:'translateX(0)',opacity:1}],{duration:200,easing:'ease-out'})
 }
-const nav=()=>'<nav aria-label="Navigation">'+['home','library','shelf','custom','stats'].map((p,i)=>b(()=>jump(p),'<i>'+ico(['house','layers','book-open','sliders-horizontal','chart-no-axes-column'][i])+'</i>'+['Accueil','Cartes','Fiches','Séances','Progrès'][i],'',page===p?'on':'',page===p?'aria-current="page"':'')).join('')+'</nav>'
+const nav=()=>'<nav aria-label="Navigation">'+['home','guidePage','shelf','custom','stats'].map((p,i)=>b(()=>jump(p),'<i>'+ico(['house','layers','book-open','sliders-horizontal','chart-no-axes-column'][i])+'</i>'+['Accueil','Recueil','Fiches','Séances','Progrès'][i],'',page===p?'on':'',page===p?'aria-current="page"':'')).join('')+'</nav>'
 let timer
 function toast(t){let n=$('#toast');n.textContent=t;clearTimeout(timer);timer=setTimeout(()=>n.textContent='',3600)}
 function close(){let update=!!$('#tracking');modal=null;$('#modal').close();$('#modal').innerHTML='';if(update)render()}
@@ -132,15 +134,16 @@ function dialog(title,content){
 }
 document.addEventListener('click',ev=>{let x=ev.target.closest('[data-ev]');if(!x)return;const code=x.dataset.ev;(code[0]==='m'?dialogActs:acts)[+code.slice(1)]?.()})
 $('#modal').oncancel=ev=>{ev.preventDefault();close()}
-function goto(p){positions[page]=scrollY;if(modal)close();if(page==='review')tick();page=p;clock=0;save();render(true)}
+function goto(p){positions[page]=scrollY;if(modal)close();if(page==='review')tick();if(page==='reader'&&p!=='reader')readerOrigin='';page=p;clock=0;save();render(true)}
 function render(top=false){
  const adv=$('#expert')?.open;const expanded=top?[]:Array.from(document.querySelectorAll('#conf details'),t=>[t.open,t.querySelector('.chips')?.scrollTop])
  if(modal){modal=null;$('#modal').close();$('#modal').innerHTML=''}acts=[]
  document.body.classList.toggle('dark',S.prefs.dark);document.body.classList.toggle('calm',!S.prefs.motion);warn()
- let fn={home,library,shelf,reader,custom,review,end,settings,stats,io,edit}[page]||home
+ let fn={home,guidePage,library,shelf,reader,custom,review,end,settings,stats,io,edit}[page]||home
  root.innerHTML=`<div class="inner ${page}">${fn()}</div>${['review','end','edit','reader'].includes(page)?'':nav()}`
  document.querySelectorAll('#conf details').forEach((t,i)=>{t.open=!!expanded[i]?.[0];if(t.open){let chips=t.querySelector('.chips');if(chips)chips.scrollTop=expanded[i][1]||0}})
  if(adv&&$('#expert'))$('#expert').open=true; if(top){scrollTo(0,0);$('.inner').classList.add('enter')}
+ if(page==='guidePage'){guideActions=acts.length;updateGuide()}
  if(page==='reader')afterRead();else if(attachmentURL){URL.revokeObjectURL(attachmentURL);attachmentURL=''}
  if(page==='review')tick()
 }
@@ -152,17 +155,21 @@ function supplements(){
 }
 // Entrelacer les deux séries sans modifier l’ordre des cartes dans la bibliothèque.
 function dailyPool(){
- const original=[],added=[]
- for(const c of active())(c.tags.includes('Compléments')?added:original).push(c)
- const result=original.slice(0,3)
- for(let i=0;i<added.length||i+3<original.length;i++){
-  if(added[i])result.push(added[i])
-  if(original[i+3])result.push(original[i+3])
+ const live=active()
+ const queues=new Map()
+ for(const c of live){
+   const key=c.groupIds[0]||''
+   if(!queues.has(key))queues.set(key,[])
+   queues.get(key).push(c)
  }
- return result
+ // Rotate formats and topics while FSRS still places due exercises first.
+ const rows=[...queues.values()].map((a,i)=>a.slice(i%a.length).concat(a.slice(0,i%a.length)))
+ const ordered=[]
+ for(let n=0;ordered.length<live.length;n++)for(const a of rows)if(a[n])ordered.push(a[n])
+ return ordered
 }
 function home(){
- let queue=prioritize(dailyPool(),false,true).slice(0,S.prefs.goal),s=session(),resume=s&&!s.end,n=resume?s.queue.length-s.history.length:queue.length,a=active(),weaks=a.filter(c=>state(c)==='weak'),count=a.filter(c=>S.marks[c.id]).length,trained=uniq(S.events.filter(ev=>ev.day===day()&&ev.mode==='plan').map(ev=>ev.card)).length
+ let queue=prioritize(dailyPool(),false,true).slice(0,S.prefs.goal),s=session(),resume=s&&!s.end,n=resume?s.queue.length-s.history.length:queue.length,a=active(),weaks=a.filter(c=>state(c)==='weak'),count=a.filter(c=>S.marks[c.id]).length,trained=uniq(S.events.filter(ev=>ev.day===day()&&ev.mode==='plan'&&!S.off.includes(ev.card)).map(ev=>ev.card)).length
  let d=S.prefs.exam&&Math.round((Date.parse(S.prefs.exam)-Date.parse(day()))/86400000)
  let plus=a.filter(c=>c.tags.includes('Compléments')).length
  let h=resume?'Reprendre<br>ma séance':!n?'À jour !':!count?'Politiques<br>sociales':'Révision<br>du jour'
@@ -171,6 +178,7 @@ function home(){
  <section class="panel hero">${pet}<div class="bodycopy">${pill('leaf',resume?'En pause':n?'Ta sélection':'Bravo')}<h2>${h}</h2><small>${ico('layers')}${n?n+' carte'+(n>1?'s':'')+' · ≈ '+Math.ceil(n*.6)+' min':'À ton rythme'}</small></div>
  ${cta(()=>resume?goto('review'):n?start(queue):goto('custom'),resume?'Continuer':n?'Commencer':'Séance libre')}</section>
  <div class="row caption"><small>${resume?modeNames[s.mode]:n?queue.filter(ready).length+' à échéance · '+queue.filter(c=>!due(c)).length+' inédites':'Aucune carte due'}</small>${b(why,'Pourquoi ?','circle-help')}</div>
+ ${guideLink()}
  <div class="block"><h2>À ton rythme</h2><div class="pair">${[['rotate-ccw','À revoir',weaks.length?weaks.length+' à renforcer':'Aucune erreur',()=>weaks.length?start(prioritize(weaks).slice(0,S.prefs.goal),'retry'):goto('stats')],['sliders-horizontal','Sur mesure','Créer une séance',()=>goto('custom')]].map(([k,t,u,f])=>b(f,`<span class="row"><i class="badge">${ico(k)}</i>${ico('chevron-right')}</span>${t}<small>${u}</small>`,'','tile')).join('')}</div></div>
  ${plus?b(supplements,`<i class="badge">${ico('book-open')}</i><div>Réviser les compléments<small>${plus} cartes · Choisir ma séance</small></div><span class="chev">${ico('chevron-right')}</span>`,'','panel summary'):''}
  ${b(()=>goto('stats'),meter(count,a.length,Math.round(100*count/(a.length||1))+'%')+`<div>Ma progression<small>${count} / ${a.length} cartes étudiées</small></div><span class="chev">${ico('chevron-right')}</span>`,'','panel summary')}
@@ -202,7 +210,7 @@ function actions(){
  `${c.hint?(s.help?'<p>'+e(c.hint)+'</p>':b(()=>change(()=>s.help=true),'Voir un indice','lightbulb')):'<p class="tip">Formule ta réponse de mémoire.</p>'}`)+undoBtn()
 }
 function correct(c,ids){return c.correctOptionIds.length===ids.length&&ids.every(id=>c.correctOptionIds.includes(id))}
-function feedback(c,ids,order){return order.map(id=>{let o=c.options.find(x=>x.id===id),v=c.correctOptionIds.includes(id),u=ids.includes(id)
+function feedback(c,ids,order){if(noticeOf(c)&&c.type==='single')return guideFeedback(c,ids);return order.map(id=>{let o=c.options.find(x=>x.id===id),v=c.correctOptionIds.includes(id),u=ids.includes(id)
 return `<div class="option ${v===u?'ok':'ko'}"><i>${ico(v===u?'check':'x')}</i><div><small>${v?(u?'Bonne sélection':'Réponse oubliée'):(u?'Choix incorrect':'Bien écartée')}</small><br>${e(o.text)}<p>${e(o.explanation||'')}</p></div></div>`}).join('')+extra(c)}
 function quiz(c){
  const s=session(),multiple=c.type==='multiple',ok=correct(c,s.sel),exam=s.mode==='exam'
@@ -211,12 +219,12 @@ function quiz(c){
  $('.grow + .cta').disabled=!s.sel.length}
  return `<div class="quizHead">${fox(c)}<div>${pill('list-checks',multiple?'Plusieurs réponses possibles':'Une seule réponse')}<p class="topic">${e(group(c))}</p></div></div><h1 class="question copy">${e(c.prompt)}</h1>${s.judged?'<b role="status">'+(ok?'Tout juste !':'À revoir · Lis les explications.')+'</b>':''}
  <div class="options">${s.judged?feedback(c,s.sel,s.orders[c.id]):s.orders[c.id].map((id,i)=>{let on=s.sel.includes(id);return b(()=>pick(id),`<i>${on?ico('check'):String.fromCharCode(65+i)}</i>${e(c.options.find(o=>o.id===id).text)}`,'','option','aria-pressed="'+on+'"')}).join('')}</div>
- <div class="grow"></div>${s.judged?cta(()=>record(ok),'Continuer'):cta(()=>{if(locked)return;s.judged=true;if(exam)record(ok);else{save();render(true)}},exam?'Enregistrer':'Vérifier','check-check',!s.sel.length)}${undoBtn()}`
+ <div class="grow"></div>${s.judged?(noticeOf(c)?guideDecision(ok):cta(()=>record(ok),'Continuer')):cta(()=>{if(locked)return;s.judged=true;if(exam)record(ok);else{save();render(true)}},exam?'Enregistrer':'Vérifier','check-check',!s.sel.length)}${undoBtn()}`
 }
 function end(){
- let s=session(),bad=s.history.filter(h=>!h.ok).map(h=>get(h.card)).filter(Boolean),n=s.history.length
- return `<header>${brand()}${pill('flag',modeNames[s.mode])}</header><h1>${s.mode==='retry'?'Reprise terminée':'Séance terminée'}</h1><div class="panel banner">${sprite(4,8+n%8)}<div><h2>${n-bad.length} sur ${n}</h2><p>${bad.length?'Reviens sur les erreurs sans aide.':'Bravo ! Teste à nouveau ta mémoire un autre jour.'}</p></div></div>${bad.length?cta(()=>start(bad,'retry'),'Revoir mes erreurs ('+bad.length+')','rotate-ccw'):''}${undoBtn()}${b(()=>goto('home'),'Accueil','house')}
- <h2>Correction</h2>${s.history.map(h=>{let c=get(h.card);if(!c)return '';return `<details class="panel inspect"><summary><small>${h.ok?'✓ Réussie':'× À revoir'} · ${h.type==='recall'?'Autoévaluation':'QCM'}</small>${e(c.prompt)}</summary><div class="block">${c.type==='recall'?'<p class="copy">'+e(c.answer)+'</p>'+extra(c):feedback(c,h.sel,s.orders[c.id])}${s.mode==='plan'&&due(c)?'<small>Prochaine révision · '+human(due(c))+'</small>':''}</div></details>`}).join('')}`
+ let s=session(),bad=s.history.filter(h=>!h.ok).map(h=>get(h.card)).filter(Boolean),n=s.history.length,hesitant=s.history.filter(h=>h.doubt).map(h=>get(h.card)).filter(Boolean)
+ return `<header>${brand()}${pill('flag',modeNames[s.mode])}</header><h1>${s.mode==='retry'?'Reprise terminée':'Séance terminée'}</h1><div class="panel banner">${sprite(4,8+n%8)}<div><h2>${n-bad.length} sur ${n}</h2><p>${bad.length?'Reviens sur les erreurs sans aide.':'Bravo ! Teste à nouveau ta mémoire un autre jour.'}</p></div></div>${bad.length?cta(()=>start(bad,'retry'),'Revoir mes erreurs ('+bad.length+')','rotate-ccw'):''}${hesitant.length?b(()=>start(hesitant,'retry'),'Revoir mes hésitations · '+hesitant.length,'rotate-ccw','cta alt'):''}${undoBtn()}${b(()=>goto('home'),'Accueil','house')}
+ <h2>Correction</h2>${s.history.map(h=>{let c=get(h.card);if(!c)return '';return `<details class="panel inspect"><summary><small>${h.doubt?'✓ Avec hésitation':h.ok?'✓ Réussie':'× À revoir'} · ${h.type==='recall'?'Autoévaluation':'QCM'}</small>${e(c.prompt)}</summary><div class="block">${c.type==='recall'?'<p class="copy">'+e(c.answer)+'</p>'+extra(c):feedback(c,h.sel,s.orders[c.id])}${s.mode==='plan'&&due(c)?'<small>Prochaine révision · '+human(due(c))+'</small>':''}</div></details>`}).join('')}`
 }
 
 function field(label,n,v='',kind='text',props=''){return `<label>${label}${kind==='area'?`<textarea id="${n}" ${props}>${e(v)}</textarea>`:`<input id="${n}" type="${kind}" value="${e(v)}" ${props}>`}</label>`}
@@ -306,7 +314,7 @@ function historyShelf(){
 }
 function shelf(){
  const last=docBy(S.shelf.last),m=metadata(S.shelf.last),stars=catalog().filter(d=>metadata(d.id).star)
- return top('Mes fiches')+
+ return top('Mes fiches')+guideLink()+
  '<div class="row find"><input aria-label="Rechercher dans les fiches" id="bookSearch" type="search" placeholder="Titre, sigle, passage…" value="'+e(term)+'">'+round(docMenu,'plus','Ajouter une fiche')+'</div>'+
  '<section id="welcome" '+(term?'hidden':'')+'>'+
  (last?b(()=>readDoc(last.id),sprite(0,last.art||0)+'<div><small>Reprendre · '+(m.page+1)+' / '+stage(last.id).length+'</small><strong>'+e(last.title)+'</strong>'+bar(m.page+1,stage(last.id).length)+'</div>','','panel resume'):'<div class="panel resume">'+sprite(6,0)+'<div><h2>La bibliothèque</h2><p>16 politiques sociales et tes propres documents.</p></div></div>')+
@@ -359,8 +367,8 @@ function line(t){
 }
 function reader(){
  const d=docBy(reading),m=metadata(reading),pages=stage(reading),p=pages[leaf],pins=m.pins||[],gloss=p.title.includes('mots à maîtriser')
- return '<header>'+round(()=>{immersive=false;jump('shelf')},'arrow-left','Retour aux fiches')+b(toc,(leaf+1)+' / '+pages.length,'list-checks','chip')+round(()=>toggleStar(reading),'star',m.star?'Retirer des favoris':'Favori',m.star?'on':'')+round(()=>{updateMeta(reading,{pins:toggled(pins,leaf)});render()},'bookmark','Marque-page',pins.includes(leaf)?'on':'')+round(readerMenu,'settings-2','Options de lecture')+'</header>'+
- bar(leaf+1,pages.length)+(!immersive?'<div class="resume">'+sprite(0,d.art??0)+'<div><small>'+(p.title===d.title?'Fiche · '+e(d.folder):e(d.title))+'</small><h2>'+e(p.title)+'</h2></div></div><div class="chips">'+b(toc,'Sommaire','list-checks','chip')+b(note,'Note','pencil','chip')+(!d.id.startsWith('dees')&&!d.file?'':b(()=>original(d),'Original','book-open','chip'))+'</div><small>Utilise le crayon de chaque passage pour le surligner.</small>':'<h2>'+e(p.title)+'</h2>')+
+ return '<header>'+round(()=>{immersive=false;if(readerOrigin){goto('guidePage');scrollTo(0,returnY)}else jump('shelf')},'arrow-left',readerOrigin?'Retour au recueil':'Retour aux fiches')+b(toc,(leaf+1)+' / '+pages.length,'list-checks','chip')+round(()=>toggleStar(reading),'star',m.star?'Retirer des favoris':'Favori',m.star?'on':'')+round(()=>{updateMeta(reading,{pins:toggled(pins,leaf)});render()},'bookmark','Marque-page',pins.includes(leaf)?'on':'')+round(readerMenu,'settings-2','Options de lecture')+'</header>'+
+ bar(leaf+1,pages.length)+(!immersive?'<div class="resume">'+sprite(0,d.art??0)+'<div><small>'+(p.title===d.title?'Fiche · '+e(d.folder):e(d.title))+'</small><h2>'+e(p.title)+'</h2></div></div><div class="chips">'+b(toc,'Sommaire','list-checks','chip')+b(note,'Note','pencil','chip')+(policies.has(d.id)?b(()=>openGuide(d.id),'Recueil','layers','chip'):'')+(!d.id.startsWith('dees')&&!d.file?'':b(()=>original(d),'Original','book-open','chip'))+'</div><small>Utilise le crayon de chaque passage pour le surligner.</small>':'<h2>'+e(p.title)+'</h2>')+
  (d.file?'<div id="attached"></div>':'')+(m.notes?.[leaf]?'<div class="note copy">'+e(m.notes[leaf])+'</div>':'')+
  '<section style="font-size:'+S.shelf.size+'px" class="prose '+(p.title.includes('Chronologie')?'timeline':'')+'">'+p.blocks.map(([h,t],i)=>{
  const key=leaf+'-'+i,on=m.marks?.includes(key)
@@ -368,7 +376,7 @@ function reader(){
  return '<article class="'+(on||t.startsWith('!')?'marked':'')+'">'+(!immersive?round(()=>{updateMeta(reading,{marks:toggled(m.marks||[],key)});render()},'pencil',on?'Retirer le surlignage':'Surligner','pen'):'')+text+'</article>'
  }).join('')+'</section>'+
  (p.links.length?'<details class="panel inspect"><summary>Sources · '+p.links.length+'</summary><div class="block">'+p.links.map(([l,u])=>'<a target="_blank" rel="noopener noreferrer" href="'+e(u)+'">'+e(l)+'</a>').join('')+'</div></details>':'')+
- '<footer class="row">'+(leaf?b(()=>goPage(leaf-1),'Précédent','arrow-left','chip'):'<span></span>')+(leaf+1<pages.length?cta(()=>goPage(leaf+1),'Suite'):cta(()=>{immersive=false;jump('shelf')},'Fiches','book-open'))+'</footer>'
+ '<footer class="row">'+(leaf?b(()=>goPage(leaf-1),'Précédent','arrow-left','chip'):'<span></span>')+(leaf+1<pages.length?cta(()=>goPage(leaf+1),'Suite'):cta(()=>{immersive=false;if(readerOrigin){goto('guidePage');scrollTo(0,returnY)}else jump('shelf')},'Fiches','book-open'))+'</footer>'
 }
 function note(){
  const notes=metadata(reading).notes||{}
@@ -404,7 +412,7 @@ function readerMenu(){
  b(()=>{if(confirm('Supprimer cette fiche personnelle et ses annotations ?')){S.shelf.docs=S.shelf.docs.filter(x=>x.id!==reading);delete S.shelf.meta[reading];if(S.shelf.last===reading)delete S.shelf.last;scope='';writeShelf();jump('shelf')}},'Supprimer','trash-2'):''))
 }
 
-function library(){return top('Mes cartes')+`<div class="row find"><input aria-label="Recherche" id="search" type="search" value="${e(query)}" placeholder="Rechercher une carte…">${b(filters,'Filtrer','sliders-horizontal','chip')}</div>
+function library(){return top('Mes cartes','arrow-left',()=>jump('guidePage'))+`<div class="row find"><input aria-label="Recherche" id="search" type="search" value="${e(query)}" placeholder="Rechercher une carte…">${b(filters,'Filtrer','sliders-horizontal','chip')}</div>
  <div class="chips">${[[topic,gname(topic),()=>topic=''],[contentFilter,labelFor(contentFilter),()=>contentFilter=''],[exercise,types.find(x=>x[0]===exercise)?.[1],()=>exercise=''],[ordering,'A–Z',()=>ordering=''],[filter!=='all',names[filter],()=>filter='all']].filter(v=>v[0]).map(([,label,fn])=>b(()=>{fn();showN=24;render()},e(label),'x','chip selected')).join('')}</div>
  <div class="row">${b(groupEditor,'Groupes','layers')}${b(()=>goto('io'),'Importer','file-up','alt')}${b(()=>editor(),'Créer','plus','chip selected')}</div><div id="list" class="block">${list()}</div>`}
 function list(){
@@ -477,10 +485,10 @@ function pool(o){
 }
 function readConfig(){if(!$('#conf'))return;for(let k of ['mode','kind','status','size','minutes','maxNew'])options[k]=['size','minutes','maxNew'].includes(k)?Number(val(k)):val(k)}
 function custom(){
- const o=options,a=pool(o),tags=uniq(active().flatMap(c=>c.tags)).filter(t=>!categories.includes(t)||o.tags.includes(t)).sort(),nums=arr=>arr.map(n=>[n,n||'Sans limite'])
+ const o=options,a=pool(o),tags=uniq(active().flatMap(c=>c.tags)).filter(t=>!categories.includes(t)||o.tags.includes(t)||t==='Lois et repères').sort(),nums=arr=>arr.map(n=>[n,n||'Sans limite'])
  let chips=(k,rows)=>rows.map(([id,n])=>choice(()=>{o[k]=toggled(o[k],id);render()},o[k].includes(id),e(n))).join('')
  return top('Sur mesure')+`${S.presets.length?'<div class="chips">'+S.presets.map((p,i)=>b(()=>{options=copy(p.config);render()},e(p.name),'bookmark','chip')+b(()=>{if(confirm('Supprimer ce raccourci ?'))change(()=>S.presets.splice(i,1))},'','x','tiny','aria-label="Supprimer"')).join('')+'</div>':''}
- <div class="shortcuts">${[['timer','Express',{size:5}],['rotate-ccw','Erreurs',{status:'weak',mode:'free'}],['flag','Dates',{contents:['Dates']}],['book-open','Lois',{contents:['Lois et repères','Textes transversaux']}],['layers','Acteurs',{contents:['Acteurs']}],['brain','Sigles',{contents:['Sigles']}],['sparkles','Inédites',{status:'new'}],['leaf','Libre',{mode:'free'}],['target','Examen',{mode:'exam',size:20}]].map(([icon,n,v])=>b(()=>{options={groups:[],tags:[],kind:'any',status:'any',size:10,minutes:0,shuffle:true,mode:'plan',maxNew:10,allTags:false,...v};render()},n,icon,'chip')).join('')}</div>
+ <div class="shortcuts">${[['timer','Express',{size:5}],['rotate-ccw','Erreurs',{status:'weak',mode:'free'}],['bookmark','Hésitations',{status:'unsure'}],['flag','Dates',{contents:['Dates']}],['book-open','Lois',{tags:['Lois et repères']}],['list-checks','Situations',{contents:['Mise en situation']}],['layers','Acteurs',{contents:['Acteurs']}],['brain','Sigles',{contents:['Sigles']}],['sparkles','Inédites',{status:'new'}],['leaf','Libre',{mode:'free'}],['target','Examen',{mode:'exam',size:20}]].map(([icon,n,v])=>b(()=>{options={groups:[],tags:[],kind:'any',status:'any',size:10,minutes:0,shuffle:true,mode:'plan',maxNew:10,allTags:false,...v};render()},n,icon,'chip')).join('')}</div>
  <div id="conf" class="block">
  <h3>1 · Quoi réviser ?</h3>
  <details class="panel inspect"><summary>Groupes · ${o.groups.length||'Tous'}</summary><div class="chips">${chips('groups',pairGroups())}</div></details>
@@ -488,8 +496,8 @@ function custom(){
  ${select('État des cartes','status',Object.entries(names).filter(([x])=>!['off','all'].includes(x)),o.status)}
 <h3>2 · Comment ?</h3>
  ${select('Mode','mode',Object.entries(modeNames).slice(0,3),o.mode)}
- <small>${o.mode==='plan'?'Adapte les prochaines échéances. Les cartes dues passent en premier.':o.mode==='exam'?'Correction des QCM au bilan. Les questions ouvertes restent autoévaluées. Calendrier inchangé.':'Entraînement sans modification du calendrier.'}</small>
- ${select('Exercice','kind',[['any','Tous'],['recall','Rappel libre'],['quiz','QCM']],o.kind)}
+ <small>${o.mode==='plan'?'Adapte les prochaines échéances. Les cartes dues passent en premier.':o.mode==='exam'?'Correction des QCM au bilan. Les éventuelles cartes personnelles en rappel libre restent autoévaluées. Calendrier inchangé.':'Entraînement sans modification du calendrier.'}</small>
+ ${select('Exercice','kind',[['any','Tous'],...(active().some(c=>c.type==='recall')?[['recall','Rappel libre personnel']]:[]),['quiz','QCM']],o.kind)}
 <h3>3 · Combien de temps ?</h3>
  <div class="split">${select('Cartes max.','size',nums([3,5,10,15,20,30,50,100,0]),o.size)}${select('Durée cible (min)','minutes',nums([0,5,10,15,20,30,45,60]),o.minutes)}</div>
 <details id="expert" class="panel inspect"><summary>Options avancées</summary>
@@ -544,6 +552,7 @@ function validateShelf(x){
 function validateStore(x){
  need(x?.version===1&&Array.isArray(x.events)&&Array.isArray(x.presets)&&Array.isArray(x.fav)&&Array.isArray(x.off)&&x.marks&&x.prefs&&[3,5,10,15,20,30,50].includes(x.prefs.goal),'Sauvegarde incomplète')
  validate(x.book)
+ if(x.guidePins!=null)need(Array.isArray(x.guidePins)&&x.guidePins.every(validID),'Favoris du recueil illisibles')
  x.shelf??={docs:[],meta:{},size:17}
  validateShelf(x.shelf)
  let a=new Map(x.book.cards.map(c=>[c.id,c]))
@@ -598,13 +607,13 @@ function preview(raw){
 function settings(){return top('Mes réglages','arrow-left',()=>goto('home'))+`<div class="panel inspect block">${select('Objectif quotidien et taille de séance','goal',[3,5,10,15,20,30,50].map(n=>[n,n+' cartes']),S.prefs.goal)}
  ${field('Date d’examen','exam',S.prefs.exam,'date')}<label class="inline"><input type="checkbox" id="dark" ${S.prefs.dark?'checked':''}>Clairière de nuit</label><label class="inline"><input type="checkbox" id="motion" ${S.prefs.motion?'checked':''}>Animations</label><label class="inline"><input id="sound" type="checkbox" ${S.prefs.sound?'checked':''}>Sons doux</label><label class="inline"><input id="buzz" type="checkbox" ${S.prefs.buzz?'checked':''}>Vibrations si disponibles</label>
  ${cta(()=>{S.prefs={sound:$('#sound').checked,buzz:$('#buzz').checked,goal:+val('goal'),dark:$('#dark').checked,motion:$('#motion').checked,exam:val('exam')};goto('home')},'Enregistrer','check')}</div>
- ${b(()=>goto('io'),'Importer et sauvegarder','download','cta alt')}<small>Déclic · Clairière 2.0 · Données locales. Exporte régulièrement ta sauvegarde. Les cartes DEES reprennent les fiches du 23 décembre 2026. Vérifie les évolutions du droit avant un devoir ou une intervention.</small>
+ ${b(()=>goto('io'),'Importer et sauvegarder','download','cta alt')}<small>Déclic · Clairière 3.0 · Données locales. Exporte régulièrement ta sauvegarde. Recueil DEES du 25 décembre 2026. Les notices renvoient à la rubrique ou à la bibliographie de la page. Vérifie les évolutions du droit avant un devoir ou une intervention.</small>
  ${b(storageInfo,'Stockage et mises à jour','layers')}<p id="offline" class="note">${location.protocol==='file:'?'Fichier autonome. Utilise la version hébergée pour installer Déclic.':offline}</p>`}
 function grove(){
  const rows=originals.map(d=>({...d,cards:active().filter(c=>c.groupIds.includes(d.id))}))
  const levels=['Graine','Germination','Premières feuilles','Pousse','Jeune plant','Arbuste','Arbre','Floraison']
  function progress(cs){
-  const recalls=cs.filter(c=>c.type==='recall'),solid=recalls.filter(c=>state(c)==='solid').length
+  const recalls=cs,solid=cs.filter(c=>state(c)==='solid').length
   const started=cs.some(c=>S.marks[c.id])
   let step=!started?0:!solid?1:Math.min(7,2+Math.floor(6*solid/(recalls.length||1)))
   return {step,solid,total:recalls.length}
@@ -614,11 +623,11 @@ function grove(){
  }
  const selected=rows.filter(d=>!statGroup||statGroup===d.id)
  if(!selected.length)return ''
- return '<section class="panel inspect grove"><h2>Ma clairière</h2><p>Choisis un arbre pour cibler un thème. Une première révision fait germer la graine. Les rappels acquis dans la durée font grandir l’arbre.</p><div class="trees">'+rows.map((d,i)=>{
+ return '<section class="panel inspect grove"><h2>Ma clairière</h2><p>Choisis un arbre pour cibler un thème. Une première révision fait germer la graine. Les réussites consolidées dans la durée font grandir l’arbre.</p><div class="trees">'+rows.map((d,i)=>{
  let {step,solid,total}=progress(d.cards)
- return b(()=>{statGroup=statGroup===d.id?'':d.id;render()},sprite(4,step)+'<strong>'+String(i+1).padStart(2,'0')+'</strong><span>'+['Étrangers','Logement','Enfance','Justice','Majeurs','Insertion','Santé','Ville','Budget','Addictions','Inclusion','Handicap','Psychiatrie','Autonomie','Violences','Famille'][i]+'</span><small>'+solid+'/'+total+'</small>','',statGroup===d.id?'chosen':'','aria-label="'+e(d.title+' · '+levels[step]+' · '+solid+' acquis sur '+total)+'"')
- }).join('')+'</div><small>Rappels acquis / rappels possibles. Les QCM sont suivis séparément.</small></section>'+
- '<details class="panel inspect matrix" '+(statGroup?'open':'')+'><summary>Maîtrise par thème et contenu</summary><p>Choisis une case pour préparer une séance. Chaque case indique les rappels acquis sur le total. Pour un contenu uniquement en QCM, le score indique les bonnes dernières réponses.</p><div class="tableScroll"><table><thead><tr><th>Thème</th>'+categories.slice(0,-1).map(t=>'<th>'+labelFor(t)+'</th>').join('')+'</tr></thead><tbody>'+selected.map(d=>'<tr><th>'+e(d.title)+'</th>'+categories.slice(0,-1).map(t=>{
+ return b(()=>{statGroup=statGroup===d.id?'':d.id;render()},sprite(4,step)+'<strong>'+String(i+1).padStart(2,'0')+'</strong><span>'+['Étrangers','Logement','Enfance','Justice','Majeurs','Insertion','Santé','Ville','Budget','Addictions','Inclusion','Handicap','Psychiatrie','Autonomie','Violences','Famille'][i]+'</span><small>'+solid+'/'+total+'</small>','',statGroup===d.id?'chosen':'','aria-label="'+e(d.title+' · '+levels[step]+' · '+solid+' consolidées sur '+total)+'"')
+ }).join('')+'</div><small>Cartes consolidées / cartes actives. Les exercices du recueil comptent dans la pousse.</small></section>'+
+ '<details class="panel inspect matrix" '+(statGroup?'open':'')+'><summary>Maîtrise par thème et contenu</summary><p>Choisis une case pour préparer une séance. Chaque case indique les cartes consolidées sur le total.</p><div class="tableScroll"><table><thead><tr><th>Thème</th>'+categories.slice(0,-1).map(t=>'<th>'+labelFor(t)+'</th>').join('')+'</tr></thead><tbody>'+selected.map(d=>'<tr><th>'+e(d.title)+'</th>'+categories.slice(0,-1).map(t=>{
  const cs=d.cards.filter(c=>content(c)===t)
  if(!cs.length)return '<td>—</td>'
  let {total,solid}=progress(cs),text=total?solid+'/'+total:'QCM '+cs.filter(c=>S.marks[c.id]?.ok).length+'/'+cs.length
@@ -641,21 +650,111 @@ function stats(){
  return top('Mes progrès')+`${select('Groupe','statGroup',[['','Tous les groupes'],...pairGroups()],statGroup)}
  <div class="panel score">${meter(done,a.length,Math.round(done*100/(a.length||1))+'%')}<div><h3>${done} / ${a.length} étudiées</h3><p>${nb('due')} à échéance</p><p>${nb('new')} à découvrir</p></div></div>
  ${nb('weak')?cta(()=>start(a.filter(c=>state(c)==='weak'),'retry'),'Revoir mes difficultés ('+nb('weak')+')','rotate-ccw'):''}
- <div class="panel inspect">${['weak','work','solid','quiz','new','due'].map(k=>b(()=>goList(k,statGroup),`<span>${names[k]}</span><b>${nb(k)}</b>${ico('chevron-right')}`,'','statrow')).join('')}</div>
- <small>Un rappel est acquis après deux réussites autonomes à des dates distinctes après la découverte, dont une à au moins sept jours, sans erreur intermédiaire. Les QCM restent séparés.</small>
+ <div class="panel inspect">${['weak','unsure','solid','quiz','work','new','due'].map(k=>b(()=>goList(k,statGroup),`<span>${names[k]}</span><b>${nb(k)}</b>${ico('chevron-right')}`,'','statrow')).join('')}</div>
+ <small>En révision espacée, une carte est consolidée après deux réussites sûres à des jours distincts après la découverte, dont une à au moins sept jours, sans erreur ni hésitation intermédiaire. Réussir un QCM ne garantit pas un rappel sans aide.</small>
+ ${S.previousEdition?.length?'<details class="panel inspect"><summary>Ancienne édition · historique conservé</summary><p>'+S.events.filter(v=>S.previousEdition.includes(v.card)).length+' réponses conservées. Les anciennes cartes sont archivées. Les nouveaux exercices commencent avec leur propre calendrier.</p>'+b(()=>goList('off'),'Voir les archives','layers')+'</details>':''}
  ${grove()}<h2>Mes résultats</h2><div class="chips">${[7,30,0].map(n=>choice(()=>{period=n;render()},period===n,n?n+' jours':'Tout')).join('')}</div>
- <div class="panel inspect block">${rate('Rappel libre',ev.filter(v=>v.type==='recall'))}${rate('QCM',ev.filter(v=>v.type!=='recall'))}${rate('Rappel après 24 h',ev.filter(v=>v.type==='recall'&&v.prior&&v.t-v.prior>=86400000))}${rate('Reprises',re)}${rate('Examens blancs',log.filter(v=>v.mode==='exam'))}${rate('Séances libres',log.filter(v=>v.mode==='free'))}<small>Réussites / essais · ${days} jours en révision espacée · ${ev.filter(x=>x.aid).length} indices · ${Math.round(log.reduce((t,v)=>t+v.ms,0)/60000)} min estimées</small></div>
+ <div class="panel inspect block">${rate('Sans hésitation',ev.map(v=>({...v,ok:v.ok&&!v.doubt})))}${ev.some(v=>v.type==='recall')?rate('Rappel libre',ev.filter(v=>v.type==='recall')):''}${rate('QCM',ev.filter(v=>v.type!=='recall'))}${rate('Réussite après 24 h',ev.filter(v=>v.prior&&v.t-v.prior>=86400000))}${rate('Reprises',re)}${rate('Examens blancs',log.filter(v=>v.mode==='exam'))}${rate('Séances libres',log.filter(v=>v.mode==='free'))}<small>Réussites / essais · ${days} jours en révision espacée · ${ev.filter(x=>x.aid).length} indices · ${Math.round(log.reduce((t,v)=>t+v.ms,0)/60000)} min estimées</small></div>
  <h2>La semaine à venir</h2><div class="panel inspect week">${Array.from({length:7},(_,i)=>{let t=new Date();t.setDate(t.getDate()+i);let n=a.filter(c=>due(c)&&(i?day(due(c))===day(t):day(due(c))<=day(t))).length;return `<div><b>${n}</b><i style="height:${Math.min(58,3+n*5)}px"></i><small>${t.toLocaleDateString('fr-FR',{weekday:'short'})}</small></div>`}).join('')}</div>
  ${d>=0?'<p class="note">'+(d?'J − '+d+' · Prévoir environ '+Math.ceil(nb('new')/d)+' nouvelles cartes par jour pour découvrir le reste, en plus des révisions.':'Examen aujourd’hui · privilégie une reprise courte.')+'</p>':''}
  <h2>Mon herbier</h2><div class="row badges">${awards.map(([k,t,u])=>`<div class="${u?'won':''}">${ico(k)}<small>${t}</small>${u?'✓':'·'}</div>`).join('')}</div>`
 }
 document.addEventListener('change',ev=>{if(ev.target.id==='statGroup'){statGroup=val('statGroup');render()}})
+// Recueil. Only identifiers and preferences belong in the learner's state.
+const entries=new Map(guide.entries.map(x=>[x.id,x]))
+const policies=new Map(guide.themes.map(t=>[t.id,t]))
+const guideCards=new Map(base.cards.map(c=>[c.id,c.conceptId]))
+const noticeOf=c=>entries.get(guideCards.get(c.id))
+const searchKey=t=>norm(t).replaceAll('œ','oe').replace(/[^a-z0-9]+/g,' ').trim()
+const guideIndex=guide.entries.map(x=>searchKey([x.title,x.expanded,x.date,x.text,x.section,policies.get(x.theme).name].join(' ')))
+let lookup='',policy='',section='',stars=false,visible=14,readerOrigin='',returnY=0
+function openGuide(target=''){
+ policy=target;section=lookup='';stars=false;visible=14;goto('guidePage')
+}
+function guideLink(){
+ return b(()=>openGuide(),sprite(6,4)+'<div>Le recueil<small>1 000 notices · 16 politiques</small></div>'+ico('chevron-right'),'','panel summary guideLink')
+}
+function guidePage(){
+ return top('Le recueil','arrow-left',()=>goto('home'))+
+ '<div class="row">'+b(()=>goList(),'Mes cartes','layers','chip')+b(()=>goto('shelf'),'Mes fiches','book-open','chip')+'</div>'+
+ '<input id="lookup" type="search" aria-label="Rechercher une notice" placeholder="Loi, date, définition, sigle…" value="'+e(lookup)+'">'+
+ select('Politique sociale','policy',[['','Les 16 politiques'],...guide.themes.map(t=>[t.id,t.name])],policy)+
+ select('Type de notice','sectionKind',[['','Tous les types'],...guide.types.map((t,i)=>[String(i),t]),['sig','Sigles développés']],section)+
+ '<div id="noticeList" class="block"></div>'
+}
+function guideResults(){
+ const pins=S.guidePins||[], words=searchKey(lookup).split(' ')
+ const rows=guide.entries.filter((x,i)=>(!policy||x.theme===policy)&&(!section||(section==='sig'?x.expanded:String(x.type)===section))&&(!stars||pins.includes(x.id))&&words.every(w=>guideIndex[i].includes(w)))
+ if(lookup.trim()){
+  const rank=x=>searchKey(x.title)===searchKey(lookup)?0:searchKey(x.title).startsWith(searchKey(lookup))?1:2
+  rows.sort((a,b)=>rank(a)-rank(b))
+ }else if(!policy&&!stars&&!section){
+  // Keep the first view short and scannable.
+  return '<div class="row">'+choice(togglePins,false,'Favoris · '+pins.length,'bookmark')+b(()=>launchGuide(),'Défi express','play','chip selected')+'</div>'+
+  '<div class="guideGrid">'+guide.themes.map((v,i)=>b(()=>openGuide(v.id),sprite(0,i)+'<strong>'+e(v.name)+'</strong><small>'+guide.entries.filter(x=>x.theme===v.id).length+' notices</small>','','cover panel')).join('')+'</div>'
+ }else rows.sort((a,b)=>a.type-b.type||a.theme.localeCompare(b.theme)||(a.type===0||a.type===5?0:a.title.localeCompare(b.title,'fr')))
+ const p=policies.get(policy),ids=new Set(rows.map(x=>x.id))
+ const cards=active().filter(c=>ids.has(guideCards.get(c.id)))
+ const memo=p&&!lookup&&!stars?'<details class="panel inspect"><summary>À distinguer · '+e(p.name)+'</summary><p>'+e(p.memo)+'</p><h3>Exemple de terrain</h3><p>'+e(p.example)+'</p></details>':''
+ return '<div class="row"><strong role="status">'+rows.length+' notice'+(rows.length===1?'':'s')+'</strong>'+choice(togglePins,stars,'Favoris · '+pins.length,'bookmark')+'</div>'+memo+
+ (cards.length?cta(()=>launchGuide(cards),'Réviser la sélection · '+Math.min(cards.length,S.prefs.goal),'play'):rows.length?'<small>Lecture seule pour cette sélection. Aucun exercice associé disponible.</small>':'<p>Aucun résultat. Essaie un autre terme ou retire un filtre.</p>')+
+ b(()=>openGuide(),'Réinitialiser les filtres','rotate-ccw')+
+ rows.slice(0,visible).map(x=>notice(x,pins.includes(x.id))).join('')+
+ (rows.length>visible?b(()=>{visible+=14;updateGuide()},'Afficher la suite','chevron-right','cta alt'):'')
+}
+function launchGuide(cards=active().filter(c=>noticeOf(c))){
+ start(prioritize(cards,true).slice(0,S.prefs.goal))
+}
+function togglePins(){stars=!stars;visible=14;updateGuide()}
+function updateGuide(){
+ // Recycle result handlers during live search, without dropping keyboard focus.
+ acts.length=guideActions
+ $('#noticeList').innerHTML=guideResults()
+}
+let guideActions=0
+function linksFor(x){
+ const link=(u,t)=>'<a target="_blank" rel="noopener noreferrer" href="'+e(u)+'">'+e(t)+ico('external-link')+'</a>'
+ return '<details class="guideSources"><summary>Sources · fiche p. '+x.page+'</summary><div class="sources"><strong>'+e(x.section)+'</strong>'+
+ x.extra.map(u=>link(u,new URL(u).hostname.replace(/^www\./,''))).join('')+
+ '<small>'+(x.scope==='page'?'Bibliographie générale de la page. Ces liens ne sont pas attribués à une seule définition.':'Références de la rubrique')+'</small>'+
+ x.urls.map((u,i)=>link(u,(i+1)+' · '+x.urlTitles[i])).join('')+'</div></details>'
+}
+function notice(x,pinned){
+ return '<article class="panel inspect guideNotice"><div class="row"><small>'+e(guide.types[x.type])+'</small>'+
+ round(()=>{S.guidePins=toggled(S.guidePins||[],x.id);save();updateGuide()},'bookmark',pinned?'Retirer la notice des favoris':'Ajouter la notice aux favoris',pinned?'on':'')+'</div>'+
+ (!policy?'<small>'+e(policies.get(x.theme).name)+'</small>':'')+
+ (x.date?pill('flag',e(x.date)+(x.kind?' · '+e(x.kind):'')):'')+'<h2>'+e(x.title)+'</h2>'+
+ (x.expanded?'<strong>'+e(x.expanded)+'</strong>':'')+'<p>'+e(x.text)+'</p>'+linksFor(x)+
+ b(()=>{returnY=scrollY;readerOrigin='guidePage';readDoc(x.theme,x.page-policies.get(x.theme).start)},'Lire la fiche · p. '+x.page,'book-open')+'</article>'
+}
+document.addEventListener('input',ev=>{
+ if(ev.target.id==='lookup'){lookup=ev.target.value;visible=14;updateGuide()}
+})
+document.addEventListener('change',ev=>{
+ if(ev.target.id==='policy'||ev.target.id==='sectionKind'){
+  policy=val('policy');section=val('sectionKind');visible=14;updateGuide()
+ }
+})
+function guideFeedback(c,ids){
+ const correctId=c.correctOptionIds[0],x=noticeOf(c),wrong=ids.find(i=>i!==correctId)
+ const right=c.options.find(o=>o.id===correctId),other=c.options.find(o=>o.id===wrong)
+ return '<div class="panel inspect guideNotice">'+
+ (other?'<small>Ton choix · '+e(other.text)+'</small>':'')+'<h2>'+e(right.text)+'</h2><p>'+e(right.explanation)+'</p>'+
+ (other?'<details><summary>Pourquoi pas « '+e(other.text)+' » ?</summary><p>'+e(other.explanation)+'</p></details>':'')+
+ linksFor(x)+'</div>'
+}
+function guideDecision(ok){
+ if(!ok)return cta(()=>record(false),'Continuer · À revoir','arrow-right')
+ return '<small>Bonne réponse. Avais-tu un doute ?</small><div class="pair">'+
+ b(()=>record(true,true),'J’ai hésité','','cta alt')+b(()=>record(true),'Je savais','check','cta')+'</div>'
+}
+
 let offline='Le cache hors ligne nécessite une adresse HTTPS ou localhost.'
 async function init(){
  let migrate=false;try{let x=await openDB();migrate=!!x&&!x.shelf;if(x){validateStore(x);S=x}
  try{
  const u=JSON.parse(localStorage.getItem('clairiere:pending'))
- if(u&&u.parent===S.rev&&u.rev===S.rev+1){const next={...S,session:u.session,events:u.events,marks:u.marks,fav:u.fav,page:u.page};validateStore(next);S=next;store()}
+ if(u&&u.parent===S.rev&&u.rev===S.rev+1){const next={...S,session:u.session,events:u.events,marks:u.marks,fav:u.fav,page:u.page};validateStore(next);S=next;store();storedBook=undefined}
  }catch{}}catch{persist=false}
  if(persist&&(upgradeCatalog(S,base)||migrate))store()
  reindex();page=S.page==='review'&&session()&&!session().end?'review':S.page==='end'&&session()?.end?'end':'home'
