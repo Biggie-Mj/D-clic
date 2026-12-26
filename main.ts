@@ -672,7 +672,7 @@ function openGuide(target=''){
  policy=target;section=lookup='';stars=false;visible=14;goto('guidePage')
 }
 function guideLink(){
- return b(()=>openGuide(),sprite(6,4)+'<div>Le recueil<small>1 000 notices · 16 politiques</small></div>'+ico('chevron-right'),'','panel summary guideLink')
+ return b(()=>openGuide(),sprite(6,4)+'<div>Le recueil · v3.0.1<small>1 000 notices · 16 politiques</small></div>'+ico('chevron-right'),'','panel summary guideLink')
 }
 function guidePage(){
  return top('Le recueil','arrow-left',()=>goto('home'))+
@@ -760,7 +760,7 @@ async function init(){
  reindex();page=S.page==='review'&&session()&&!session().end?'review':S.page==='end'&&session()?.end?'end':'home'
  render()
  if('serviceWorker' in navigator&&location.protocol!=='file:'){
- try{await navigator.serviceWorker.register('./sw.js');await navigator.serviceWorker.ready;offline='Prêt hors connexion sur ce navigateur.'}catch{offline='Cache indisponible. Garde une sauvegarde.'}
+ try{await navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'});await navigator.serviceWorker.ready;offline='Prêt hors connexion sur ce navigateur.'}catch{offline='Cache indisponible. Garde une sauvegarde.'}
  if($('#offline'))$('#offline').textContent=offline
  }
 }
